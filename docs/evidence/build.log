@@ -1,0 +1,12 @@
+  CodeGraph.Domain -> <repo>/src/CodeGraph.Domain/bin/Debug/net11.0/CodeGraph.Domain.dll
+  CodeGraph.Application -> <repo>/src/CodeGraph.Application/bin/Debug/net11.0/CodeGraph.Application.dll
+  CodeGraph.Storage.Postgres -> <repo>/src/CodeGraph.Storage.Postgres/bin/Debug/net11.0/CodeGraph.Storage.Postgres.dll
+  CodeGraph.Indexing.Scip -> <repo>/src/CodeGraph.Indexing.Scip/bin/Debug/net11.0/CodeGraph.Indexing.Scip.dll
+  CodeGraph.Cli -> <repo>/src/CodeGraph.Cli/bin/Debug/net11.0/CodeGraph.Cli.dll
+  CodeGraph.UnitTests -> <repo>/tests/CodeGraph.UnitTests/bin/Debug/net11.0/CodeGraph.UnitTests.dll
+
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:02.96

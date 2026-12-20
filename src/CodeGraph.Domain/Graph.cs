@@ -1,0 +1,17 @@
+namespace CodeGraph.Domain;
+
+public sealed record Repository(Guid Id, string Root);
+public sealed record SourceRange(int StartLine, int StartColumn, int EndLine, int EndColumn);
+public sealed record DocumentFact(string Path, string Language, string Sha256, long ByteLength, string PositionEncoding);
+public sealed record SymbolFact(string Key, string DisplayName, string Kind, string Signature);
+public sealed record OccurrenceFact(string SymbolKey, string Path, SourceRange Range, int Roles)
+{
+    public bool IsDefinition => (Roles & 1) != 0;
+}
+public sealed record RelationshipFact(string From, string To, string Kind);
+public sealed record GraphSnapshot(Guid Id, Guid RepositoryId, string Fingerprint, string Analyzer, string ArtifactSha256,
+    IReadOnlyList<DocumentFact> Documents, IReadOnlyList<SymbolFact> Symbols,
+    IReadOnlyList<OccurrenceFact> Occurrences, IReadOnlyList<RelationshipFact> Relationships);
+public sealed record SnapshotStatus(Guid SnapshotId, string Fingerprint, string Analyzer, DateTime PublishedAt, long Documents, long Symbols, long Occurrences);
+public sealed record SymbolHit(string Key, string DisplayName, string Kind, string Signature, bool External);
+public sealed record OccurrenceHit(string Path, SourceRange Range, int Roles, string PositionEncoding, string SourceSha256);

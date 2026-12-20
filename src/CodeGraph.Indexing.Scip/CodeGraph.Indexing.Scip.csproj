@@ -1,0 +1,13 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <ProjectReference Include="..\CodeGraph.Domain\CodeGraph.Domain.csproj" />
+  </ItemGroup>
+
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+<ItemGroup><PackageReference Include="Google.Protobuf" /> <PackageReference Include="Grpc.Tools" PrivateAssets="all" /> <Protobuf Include="Protocol/scip.proto" GrpcServices="None" /></ItemGroup></Project>

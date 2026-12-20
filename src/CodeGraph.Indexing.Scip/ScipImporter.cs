@@ -1,0 +1,119 @@
+using System.Security.Cryptography;
+using System.Text;
+using CodeGraph.Domain;
+using Google.Protobuf;
+using Scip;
+using ScipIndex = Scip.Index;
+
+namespace CodeGraph.Indexing.Scip;
+
+public static class ScipImporter
+{
+    private static readonly HashSet<string> Exclude = new(StringComparer.OrdinalIgnoreCase)
+        { ".git", "bin", "obj", "target", "node_modules", ".vs" };
+
+    public static async Task<GraphSnapshot> ImportAsync(Repository repository, string artifact, CancellationToken ct = default)
+    {
+        if (new FileInfo(artifact).Length > 128L * 1024 * 1024) throw new InvalidDataException("SCIP artifact exceeds 128 MiB.");
+        var bytes = await File.ReadAllBytesAsync(artifact, ct);
+        ScipIndex index = ScipIndex.Parser.ParseFrom(bytes);
+        if (index.Metadata is null || index.Metadata.ProjectRoot.Length == 0)
+            throw new InvalidDataException("Missing SCIP metadata/project root.");
+        if (!Uri.TryCreate(index.Metadata.ProjectRoot, UriKind.Absolute, out var sourceRoot) || !sourceRoot.IsFile ||
+            !string.Equals(Path.TrimEndingDirectorySeparator(Path.GetFullPath(sourceRoot.LocalPath)), repository.Root,
+                OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
+            throw new InvalidDataException("Artifact must be generated for the registered worktree.");
+        var docs = new List<DocumentFact>();
+        var symbols = new Dictionary<string, SymbolFact>(StringComparer.Ordinal);
+        var occurrences = new HashSet<OccurrenceFact>();
+        var relationships = new HashSet<RelationshipFact>();
+        string Key(string raw, string path) => raw.StartsWith("local ", StringComparison.Ordinal) ? $"{path.Length}:{path}:{raw}" : raw;
+        void Ensure(string key) { if (!symbols.ContainsKey(key)) symbols.Add(key, new(key, key, "", "")); }
+        void AddSymbol(SymbolInformation info, string path)
+        {
+            if (string.IsNullOrWhiteSpace(info.Symbol)) return;
+            var key = Key(info.Symbol, path);
+            symbols[key] = new(key, string.IsNullOrEmpty(info.DisplayName) ? info.Symbol : info.DisplayName,
+                info.Kind.ToString(), info.SignatureDocumentation?.Text ?? "");
+            foreach (var r in info.Relationships)
+            {
+                if (string.IsNullOrWhiteSpace(r.Symbol)) continue;
+                var target = Key(r.Symbol, path);
+                Ensure(target);
+                if (r.IsImplementation) relationships.Add(new(key, target, "IMPLEMENTS"));
+                if (r.IsReference) relationships.Add(new(key, target, "RELATED_REFERENCE"));
+                if (r.IsTypeDefinition) relationships.Add(new(key, target, "TYPE_DEFINITION"));
+                if (r.IsDefinition) relationships.Add(new(key, target, "RELATED_DEFINITION"));
+            }
+        }
+        foreach (var external in index.ExternalSymbols) AddSymbol(external, "");
+        var paths = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var doc in index.Documents)
+        {
+            ct.ThrowIfCancellationRequested();
+            var parts = doc.RelativePath.Split('/');
+            if (parts.Any(Exclude.Contains)) continue;
+            if (!doc.RelativePath.EndsWith(".cs", StringComparison.OrdinalIgnoreCase)) continue;
+            var full = SafeSourcePath(repository.Root, doc.RelativePath);
+            if (!paths.Add(doc.RelativePath)) throw new InvalidDataException("Duplicate document.");
+            if (new FileInfo(full).Length > 4 * 1024 * 1024) throw new InvalidDataException("Source file exceeds 4 MiB.");
+            var source = await File.ReadAllBytesAsync(full, ct);
+            if (!string.IsNullOrEmpty(doc.Text))
+            {
+                using var reader = new StreamReader(new MemoryStream(source), Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
+                if (!string.Equals(doc.Text, await reader.ReadToEndAsync(ct), StringComparison.Ordinal))
+                    throw new InvalidDataException("SCIP document text differs from the current source.");
+            }
+            // Older scip-dotnet omits position_encoding; C# Roslyn columns are UTF-16.
+            var encoding = doc.PositionEncoding == PositionEncoding.UnspecifiedPositionEncoding
+                ? PositionEncoding.Utf16CodeUnitOffsetFromLineStart : doc.PositionEncoding;
+            docs.Add(new(doc.RelativePath, doc.Language, Hash(source), source.LongLength, encoding.ToString()));
+            foreach (var sym in doc.Symbols) AddSymbol(sym, doc.RelativePath);
+            foreach (var occ in doc.Occurrences)
+            {
+                if (string.IsNullOrWhiteSpace(occ.Symbol)) continue;
+                var key = Key(occ.Symbol, doc.RelativePath);
+                Ensure(key);
+                occurrences.Add(new(key, doc.RelativePath, DecodeRange(occ), occ.SymbolRoles));
+            }
+        }
+        if (docs.Count == 0) throw new InvalidDataException("No C# documents indexed.");
+        // This fingerprint represents imported documents, not Git/configuration freshness (SPEC-04).
+        var fingerprint = Hash(Encoding.UTF8.GetBytes(string.Join("\n", docs.OrderBy(d => d.Path, StringComparer.Ordinal).Select(d => d.Path + "\0" + d.Sha256))));
+        return new(Guid.NewGuid(), repository.Id, fingerprint,
+            $"{index.Metadata.ToolInfo?.Name} {index.Metadata.ToolInfo?.Version}".Trim(), Hash(bytes),
+            docs, symbols.Values.ToArray(), occurrences.ToArray(), relationships.ToArray());
+    }
+    public static string SafeSourcePath(string root, string path)
+    {
+        if (string.IsNullOrWhiteSpace(path) || Path.IsPathRooted(path) || path.Contains('\\') || path.Contains(':') ||
+            path.Split('/').Any(s => s is "" or "." or ".." || Exclude.Contains(s)))
+            throw new InvalidDataException("Invalid relative source path.");
+        var current = Path.GetFullPath(root);
+        // Reject links/reparse points in the source path; do not follow links outside the root.
+        for (var directory = new DirectoryInfo(current); directory is not null; directory = directory.Parent)
+            if ((directory.Attributes & FileAttributes.ReparsePoint) != 0) throw new InvalidDataException("Linked repository root.");
+        foreach (var component in path.Split('/'))
+        {
+            current = Path.Combine(current, component);
+            if ((File.GetAttributes(current) & FileAttributes.ReparsePoint) != 0) throw new InvalidDataException("Linked source path.");
+        }
+        if (!File.Exists(current)) throw new FileNotFoundException("Source not found.");
+        return current;
+    }
+    public static SourceRange DecodeRange(Occurrence occ)
+    {
+        SourceRange range;
+        if (occ.SingleLineRange is { } single) range = new(single.Line, single.StartCharacter, single.Line, single.EndCharacter);
+        else if (occ.MultiLineRange is { } multi) range = new(multi.StartLine, multi.StartCharacter, multi.EndLine, multi.EndCharacter);
+#pragma warning disable CS0612, CS0618
+        else range = occ.Range.Count switch { 3 => new(occ.Range[0], occ.Range[1], occ.Range[0], occ.Range[2]),
+            4 => new(occ.Range[0], occ.Range[1], occ.Range[2], occ.Range[3]), _ => throw new InvalidDataException("Invalid SCIP range.") };
+#pragma warning restore CS0612, CS0618
+        if (range.StartLine < 0 || range.StartColumn < 0 || range.EndLine < range.StartLine ||
+            range.EndColumn < 0 || range.EndLine == range.StartLine && range.EndColumn < range.StartColumn)
+            throw new InvalidDataException("Inverted or negative SCIP range.");
+        return range;
+    }
+    private static string Hash(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
+}

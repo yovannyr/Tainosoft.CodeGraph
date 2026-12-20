@@ -1,0 +1,18 @@
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: codegraph
+      POSTGRES_USER: codegraph
+      POSTGRES_PASSWORD: ${TCG_DB_PASSWORD:?Set TCG_DB_PASSWORD in environment or .env}
+    ports:
+      - "127.0.0.1:54329:5432"
+    volumes:
+      - codegraph_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U codegraph -d codegraph"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+volumes:
+  codegraph_data:

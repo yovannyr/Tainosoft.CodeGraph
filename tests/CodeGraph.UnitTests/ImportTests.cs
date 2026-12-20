@@ -1,0 +1,63 @@
+using CodeGraph.Domain;
+using CodeGraph.Indexing.Scip;
+using Google.Protobuf;
+using Scip;
+using ScipIndex = Scip.Index;
+
+namespace CodeGraph.UnitTests;
+public sealed class ImportTests
+{
+    [Fact]
+    public void TypedRangeTakesPrecedence()
+    {
+        var occurrence = new Occurrence { SingleLineRange = new() { Line = 2, StartCharacter = 3, EndCharacter = 5 } };
+        Assert.Equal(new SourceRange(2,3,2,5), ScipImporter.DecodeRange(occurrence));
+    }
+    [Fact]
+    public void LegacyRangeAndInvalidRange()
+    {
+#pragma warning disable CS0612, CS0618
+        var occurrence = new Occurrence();
+        occurrence.Range.Add(new[] { 1, 2, 4, 5 });
+        Assert.Equal(new SourceRange(1,2,4,5), ScipImporter.DecodeRange(occurrence));
+        occurrence.Range.Clear();
+#pragma warning restore CS0612, CS0618
+        Assert.Throws<InvalidDataException>(() => ScipImporter.DecodeRange(occurrence));
+    }
+    [Theory]
+    [InlineData("../Secret.cs")]
+    [InlineData("/tmp/Secret.cs")]
+    [InlineData("obj/Secret.cs")]
+    [InlineData("C:/Secret.cs")]
+    public void RejectsUnsafePaths(string path) => Assert.Throws<InvalidDataException>(() => ScipImporter.SafeSourcePath(Path.GetTempPath(),path));
+
+    [Fact]
+    public async Task ImportsOverloadsCrossDocumentReferencesAndScopesLocals()
+    {
+        var temp = Path.GetTempPath();
+        if (OperatingSystem.IsMacOS() && temp.StartsWith("/var/")) temp = "/private" + temp;
+        var root = Path.Combine(temp,"tcg-test-"+Guid.NewGuid());
+        Directory.CreateDirectory(root);
+        try
+        {
+            await File.WriteAllTextAsync(Path.Combine(root,"A.cs"),"// 🚀\r\nclass A {}\r\n");
+            await File.WriteAllTextAsync(Path.Combine(root,"B.cs"),"class B {}\r\n");
+            const string first = "scip-dotnet nuget Fixture 1.0 A#M().";
+            const string second = "scip-dotnet nuget Fixture 1.0 A#M(+1).";
+            static Occurrence Occ(string symbol,int roles) => new() { Symbol=symbol, SymbolRoles=roles, SingleLineRange=new(){ Line=1,StartCharacter=0,EndCharacter=1 } };
+            var index = new ScipIndex { Metadata = new() { ProjectRoot = new Uri(root+Path.DirectorySeparatorChar).AbsoluteUri, ToolInfo=new(){Name="synthetic test"} } };
+            index.Documents.Add(new Document { RelativePath="A.cs", Language="csharp", Symbols={ new SymbolInformation { Symbol=first,DisplayName="M" },new SymbolInformation{Symbol=second,DisplayName="M"} }, Occurrences={Occ(first,1),Occ(second,1),Occ("local 0",1)} });
+            index.Documents.Add(new Document { RelativePath="B.cs", Language="csharp", Occurrences={Occ(first,0),Occ("local 0",1)} });
+            var file=Path.Combine(root,"test.scip");
+            await File.WriteAllBytesAsync(file,index.ToByteArray());
+            var graph=await ScipImporter.ImportAsync(new Repository(Guid.NewGuid(),root),file);
+            Assert.Equal(2,graph.Documents.Count);
+            Assert.Equal(4,graph.Symbols.Count);
+            Assert.Equal(2,graph.Occurrences.Count(x=>x.SymbolKey==first));
+            Assert.Equal(1,graph.Occurrences.Count(x=>x.SymbolKey==first && !x.IsDefinition));
+            Assert.Equal(2,graph.Symbols.Count(x=>x.Key.EndsWith(":local 0")));
+            Assert.All(graph.Documents,x=>Assert.Equal(64,x.Sha256.Length));
+        }
+        finally { Directory.Delete(root,true); }
+    }
+}

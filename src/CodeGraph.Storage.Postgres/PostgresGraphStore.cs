@@ -1,0 +1,105 @@
+using CodeGraph.Application;
+using CodeGraph.Domain;
+using Npgsql;
+
+namespace CodeGraph.Storage.Postgres;
+
+public sealed class PostgresGraphStore(NpgsqlDataSource dataSource) : ICodeGraphStore
+{
+    private static NpgsqlCommand Command(NpgsqlConnection connection, string sql, NpgsqlTransaction? tx, params object[] values)
+    {
+        var cmd = new NpgsqlCommand(sql, connection, tx);
+        foreach (var value in values) cmd.Parameters.Add(new NpgsqlParameter { Value = value });
+        return cmd;
+    }
+    private static async Task Execute(NpgsqlConnection c, NpgsqlTransaction? t, CancellationToken ct, string sql, params object[] values)
+    {
+        await using var cmd = Command(c, sql, t, values);
+        await cmd.ExecuteNonQueryAsync(ct);
+    }
+    public async Task MigrateAsync(CancellationToken ct)
+    {
+        await using var c = await dataSource.OpenConnectionAsync(ct);
+        await using var t = await c.BeginTransactionAsync(ct);
+        await Execute(c,t,ct,"SELECT pg_advisory_xact_lock(15715443)");
+        using var stream = typeof(PostgresGraphStore).Assembly.GetManifestResourceStream("CodeGraph.Storage.Postgres.schema.sql")!;
+        using var reader = new StreamReader(stream);
+        await Execute(c,t,ct,await reader.ReadToEndAsync(ct));
+        await t.CommitAsync(ct);
+    }
+    public async Task<Repository> RegisterAsync(string root, CancellationToken ct)
+    {
+        root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));
+        if (!Directory.Exists(root)) throw new DirectoryNotFoundException(root);
+        await using var c = await dataSource.OpenConnectionAsync(ct);
+        await using var cmd = Command(c,"INSERT INTO repository(id,root) VALUES($1,$2) ON CONFLICT(root) DO UPDATE SET root=excluded.root RETURNING id",null,Guid.NewGuid(),root);
+        return new((Guid)(await cmd.ExecuteScalarAsync(ct))!,root);
+    }
+    public async Task<Repository> GetRepositoryAsync(Guid id, CancellationToken ct)
+    {
+        await using var c = await dataSource.OpenConnectionAsync(ct);
+        await using var cmd = Command(c,"SELECT root FROM repository WHERE id=$1",null,id);
+        return new(id, (string?)await cmd.ExecuteScalarAsync(ct) ?? throw new KeyNotFoundException("Unknown repository."));
+    }
+    public async Task PublishAsync(GraphSnapshot s, CancellationToken ct)
+    {
+        await using var c = await dataSource.OpenConnectionAsync(ct);
+        await using var t = await c.BeginTransactionAsync(ct);
+        await Execute(c,t,ct,"SELECT id FROM repository WHERE id=$1 FOR UPDATE",s.RepositoryId);
+        await Execute(c,t,ct,"INSERT INTO snapshot(id,repo_id,fingerprint,analyzer,artifact_sha256) VALUES($1,$2,$3,$4,$5)",s.Id,s.RepositoryId,s.Fingerprint,s.Analyzer,s.ArtifactSha256);
+        // Binary COPY keeps publication inside one transaction and avoids per-symbol round trips.
+        await using (var w=await c.BeginBinaryImportAsync("COPY document(snapshot_id,path,language,sha256,byte_length,encoding) FROM STDIN (FORMAT BINARY)",ct))
+        { foreach(var d in s.Documents) { await w.StartRowAsync(ct); await w.WriteAsync(s.Id,ct); await w.WriteAsync(d.Path,ct); await w.WriteAsync(d.Language,ct); await w.WriteAsync(d.Sha256,ct); await w.WriteAsync(d.ByteLength,ct); await w.WriteAsync(d.PositionEncoding,ct); } await w.CompleteAsync(ct); }
+        await using (var w=await c.BeginBinaryImportAsync("COPY symbol(snapshot_id,key,name,kind,signature) FROM STDIN (FORMAT BINARY)",ct))
+        { foreach(var x in s.Symbols) { await w.StartRowAsync(ct); await w.WriteAsync(s.Id,ct); await w.WriteAsync(x.Key,ct); await w.WriteAsync(x.DisplayName,ct); await w.WriteAsync(x.Kind,ct); await w.WriteAsync(x.Signature,ct); } await w.CompleteAsync(ct); }
+        await using (var w=await c.BeginBinaryImportAsync("COPY occurrence(snapshot_id,symbol_key,path,sl,sc,el,ec,roles) FROM STDIN (FORMAT BINARY)",ct))
+        { foreach(var o in s.Occurrences) { await w.StartRowAsync(ct); await w.WriteAsync(s.Id,ct); await w.WriteAsync(o.SymbolKey,ct); await w.WriteAsync(o.Path,ct); await w.WriteAsync(o.Range.StartLine,ct); await w.WriteAsync(o.Range.StartColumn,ct); await w.WriteAsync(o.Range.EndLine,ct); await w.WriteAsync(o.Range.EndColumn,ct); await w.WriteAsync(o.Roles,ct); } await w.CompleteAsync(ct); }
+        await using (var w=await c.BeginBinaryImportAsync("COPY relationship(snapshot_id,source_key,target_key,kind) FROM STDIN (FORMAT BINARY)",ct))
+        { foreach(var r in s.Relationships) { await w.StartRowAsync(ct); await w.WriteAsync(s.Id,ct); await w.WriteAsync(r.From,ct); await w.WriteAsync(r.To,ct); await w.WriteAsync(r.Kind,ct); } await w.CompleteAsync(ct); }
+        await Execute(c,t,ct,"INSERT INTO current_snapshot VALUES($1,$2) ON CONFLICT(repo_id) DO UPDATE SET snapshot_id=excluded.snapshot_id",s.RepositoryId,s.Id);
+        await t.CommitAsync(ct);
+    }
+    public async Task<SnapshotStatus?> StatusAsync(Guid id, CancellationToken ct)
+    {
+        await using var c=await dataSource.OpenConnectionAsync(ct);
+        await using var cmd=Command(c,"""
+            SELECT s.id,s.fingerprint,s.analyzer,s.published_at,
+              (SELECT count(*) FROM document WHERE snapshot_id=s.id),
+              (SELECT count(*) FROM symbol WHERE snapshot_id=s.id),
+              (SELECT count(*) FROM occurrence WHERE snapshot_id=s.id)
+            FROM snapshot s JOIN current_snapshot cs ON cs.snapshot_id=s.id WHERE cs.repo_id=$1
+            """,null,id);
+        await using var r=await cmd.ExecuteReaderAsync(ct);
+        return await r.ReadAsync(ct) ? new(r.GetGuid(0),r.GetString(1),r.GetString(2),r.GetDateTime(3),r.GetInt64(4),r.GetInt64(5),r.GetInt64(6)) : null;
+    }
+    public async Task<IReadOnlyList<SymbolHit>> FindSymbolsAsync(Guid id,string query,int limit,CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(query)||query.Length>256) throw new ArgumentException("Query 1–256 characters.");
+        await using var c=await dataSource.OpenConnectionAsync(ct);
+        await using var cmd=Command(c,"""
+            SELECT s.key,s.name,s.kind,s.signature, NOT EXISTS(
+              SELECT 1 FROM occurrence o WHERE o.snapshot_id=s.snapshot_id AND o.symbol_key=s.key AND (o.roles & 1)=1)
+            FROM symbol s JOIN current_snapshot cs ON cs.snapshot_id=s.snapshot_id
+            WHERE cs.repo_id=$1 AND (strpos(lower(s.name),lower($2))>0 OR strpos(lower(s.key),lower($2))>0)
+            ORDER BY (s.name=$2) DESC,s.name,s.key LIMIT $3
+            """,null,id,query,Math.Clamp(limit,1,100));
+        await using var r=await cmd.ExecuteReaderAsync(ct);
+        var result=new List<SymbolHit>();
+        while(await r.ReadAsync(ct)) result.Add(new(r.GetString(0),r.GetString(1),r.GetString(2),r.GetString(3),r.GetBoolean(4)));
+        return result;
+    }
+    public async Task<IReadOnlyList<OccurrenceHit>> FindOccurrencesAsync(Guid id,string key,int limit,CancellationToken ct)
+    {
+        await using var c=await dataSource.OpenConnectionAsync(ct);
+        await using var cmd=Command(c,"""
+            SELECT o.path,o.sl,o.sc,o.el,o.ec,o.roles,d.encoding,d.sha256
+            FROM occurrence o JOIN current_snapshot cs ON cs.snapshot_id=o.snapshot_id
+            JOIN document d ON d.snapshot_id=o.snapshot_id AND d.path=o.path
+            WHERE cs.repo_id=$1 AND o.symbol_key=$2 ORDER BY (o.roles & 1) DESC,o.path,o.sl,o.sc LIMIT $3
+            """,null,id,key,Math.Clamp(limit,1,100));
+        await using var r=await cmd.ExecuteReaderAsync(ct);
+        var result=new List<OccurrenceHit>();
+        while(await r.ReadAsync(ct)) result.Add(new(r.GetString(0),new(r.GetInt32(1),r.GetInt32(2),r.GetInt32(3),r.GetInt32(4)),r.GetInt32(5),r.GetString(6),r.GetString(7)));
+        return result;
+    }
+}

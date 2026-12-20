@@ -1,0 +1,38 @@
+CREATE TABLE IF NOT EXISTS repository (
+ id uuid PRIMARY KEY, root text NOT NULL UNIQUE
+);
+CREATE TABLE IF NOT EXISTS snapshot (
+ id uuid PRIMARY KEY, repo_id uuid NOT NULL REFERENCES repository(id), fingerprint text NOT NULL,
+ analyzer text NOT NULL, artifact_sha256 text NOT NULL, published_at timestamptz NOT NULL DEFAULT now(),
+ UNIQUE(repo_id,id)
+);
+CREATE TABLE IF NOT EXISTS current_snapshot (
+ repo_id uuid PRIMARY KEY REFERENCES repository(id), snapshot_id uuid NOT NULL,
+ FOREIGN KEY(repo_id,snapshot_id) REFERENCES snapshot(repo_id,id)
+);
+CREATE TABLE IF NOT EXISTS document (
+ snapshot_id uuid NOT NULL REFERENCES snapshot(id) ON DELETE CASCADE,
+ path text NOT NULL, language text NOT NULL, sha256 text NOT NULL, byte_length bigint NOT NULL, encoding text NOT NULL,
+ PRIMARY KEY(snapshot_id,path)
+);
+CREATE TABLE IF NOT EXISTS symbol (
+ snapshot_id uuid NOT NULL REFERENCES snapshot(id) ON DELETE CASCADE,
+ key text NOT NULL, name text NOT NULL, kind text NOT NULL, signature text NOT NULL,
+ PRIMARY KEY(snapshot_id,key)
+);
+CREATE TABLE IF NOT EXISTS occurrence (
+ snapshot_id uuid NOT NULL, symbol_key text NOT NULL, path text NOT NULL,
+ sl int NOT NULL, sc int NOT NULL, el int NOT NULL, ec int NOT NULL, roles int NOT NULL,
+ FOREIGN KEY(snapshot_id,symbol_key) REFERENCES symbol(snapshot_id,key) ON DELETE CASCADE,
+ FOREIGN KEY(snapshot_id,path) REFERENCES document(snapshot_id,path) ON DELETE CASCADE,
+ PRIMARY KEY(snapshot_id,symbol_key,path,sl,sc,el,ec,roles)
+);
+CREATE TABLE IF NOT EXISTS relationship (
+ snapshot_id uuid NOT NULL, source_key text NOT NULL, target_key text NOT NULL, kind text NOT NULL,
+ FOREIGN KEY(snapshot_id,source_key) REFERENCES symbol(snapshot_id,key) ON DELETE CASCADE,
+ FOREIGN KEY(snapshot_id,target_key) REFERENCES symbol(snapshot_id,key) ON DELETE CASCADE,
+ PRIMARY KEY(snapshot_id,source_key,target_key,kind)
+);
+CREATE INDEX IF NOT EXISTS ix_symbol_name ON symbol(snapshot_id, name);
+CREATE INDEX IF NOT EXISTS ix_occurrence_document ON occurrence(snapshot_id,path);
+CREATE INDEX IF NOT EXISTS ix_rel_reverse ON relationship(snapshot_id,target_key,kind);

@@ -1,0 +1,12 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/CodeGraph.Application/CodeGraph.Application.csproj" />
+    <Project Path="src/CodeGraph.Cli/CodeGraph.Cli.csproj" />
+    <Project Path="src/CodeGraph.Domain/CodeGraph.Domain.csproj" />
+    <Project Path="src/CodeGraph.Indexing.Scip/CodeGraph.Indexing.Scip.csproj" />
+    <Project Path="src/CodeGraph.Storage.Postgres/CodeGraph.Storage.Postgres.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/CodeGraph.UnitTests/CodeGraph.UnitTests.csproj" />
+  </Folder>
+</Solution>

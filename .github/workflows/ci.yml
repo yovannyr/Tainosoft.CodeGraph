@@ -1,0 +1,43 @@
+name: CI
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '11.0.x'
+      - run: dotnet restore Tainosoft.CodeGraph.slnx
+      - run: dotnet build Tainosoft.CodeGraph.slnx --no-restore
+      - run: dotnet test Tainosoft.CodeGraph.slnx --no-build
+      - run: dotnet test fixtures/dotnet/Fixture.slnx
+  postgres:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: codegraph
+          POSTGRES_DB: codegraph
+          POSTGRES_PASSWORD: local-ci-only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U codegraph -d codegraph"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      TCG_TEST_CONNECTION_STRING: Host=localhost;Port=5432;Database=codegraph;Username=codegraph;Password=local-ci-only
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '11.0.x'
+      - run: dotnet test Tainosoft.CodeGraph.slnx

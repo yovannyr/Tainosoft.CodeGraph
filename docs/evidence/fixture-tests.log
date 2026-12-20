@@ -1,0 +1,12 @@
+  Determining projects to restore...
+  Restored <repo>/fixtures/dotnet/Core/Core.csproj (in 89 ms).
+  Restored <repo>/fixtures/dotnet/Consumer/Consumer.csproj (in 89 ms).
+  Restored <repo>/fixtures/dotnet/Tests/Tests.csproj (in 203 ms).
+  Core -> <repo>/fixtures/dotnet/Core/bin/Debug/net11.0/Core.dll
+  Consumer -> <repo>/fixtures/dotnet/Consumer/bin/Debug/net11.0/Consumer.dll
+  Tests -> <repo>/fixtures/dotnet/Tests/bin/Debug/net11.0/Tests.dll
+Test run for <repo>/fixtures/dotnet/Tests/bin/Debug/net11.0/Tests.dll (.NETCoreApp,Version=v11.0)
+A total of 1 test files matched the specified pattern.
+
+Passed!  - Failed:     0, Passed:     2, Skipped:     0, Total:     2, Duration: 26 ms - Tests.dll (net11.0)
+VSTEST_ARTIFACTS_DIRECTORY environment variable was not found, falling back to a user-private temporary directory. This is most likely caused by an outdated Microsoft.NET.Test.Sdk package reference in the test project.
