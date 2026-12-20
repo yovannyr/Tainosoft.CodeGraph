@@ -3,7 +3,7 @@ namespace CodeGraph.Indexing.Scip;
 
 public sealed record ExpectedOccurrence(string Path,SourceRange Range,bool Definition);
 public sealed record ExpectedSymbolGroup(string Name,ExpectedOccurrence[] Occurrences);
-public sealed record ArtifactVerification(string Name,bool Passed,string? SymbolKey,string? Error);
+public sealed record ArtifactVerification(string Name,bool Passed,string? SymbolKey,string? Error,IReadOnlyList<OccurrenceFact>? Observed = null);
 
 /// <summary>Compare independently specified source positions with semantic symbol identity.</summary>
 public static class ArtifactVerifier
@@ -25,7 +25,15 @@ public static class ArtifactVerifier
                 var actual=lookup[(expected.Path,expected.Range,expected.Definition)].Select(o=>o.SymbolKey);
                 if(common is null)common=actual.ToHashSet(StringComparer.Ordinal);else common.IntersectWith(actual);
             }
-            if(common?.Count!=1)results.Add(new(group.Name,false,null,"Expected positions do not resolve to exactly one common symbol."));
+            if(common?.Count!=1)
+            {
+                // Capture bounded exact observations (regardless of role) and actual definitions for those keys.
+                // This is diagnostic evidence, not a fallback or a weakened assertion.
+                var exact=group.Occurrences.SelectMany(e=>lookup[(e.Path,e.Range,true)].Concat(lookup[(e.Path,e.Range,false)])).Distinct().Take(32).ToArray();
+                var keys=exact.Select(o=>o.SymbolKey).ToHashSet(StringComparer.Ordinal);
+                var definitions=graph.Occurrences.Where(o=>o.IsDefinition&&keys.Contains(o.SymbolKey)).Take(32);
+                results.Add(new(group.Name,false,null,"Expected positions do not resolve to exactly one common symbol.",exact.Concat(definitions).Distinct().Take(48).ToArray()));
+            }
             else {
                 var key=common.Single();
                 var unique=used.Add(key);

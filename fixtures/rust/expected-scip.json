@@ -88,12 +88,12 @@
     "name": "calc module",
     "occurrences": [
       {
-        "path": "src/lib.rs",
+        "path": "src/calc.rs",
         "range": {
           "startLine": 0,
-          "startColumn": 8,
+          "startColumn": 0,
           "endLine": 0,
-          "endColumn": 12
+          "endColumn": 0
         },
         "definition": true
       },
