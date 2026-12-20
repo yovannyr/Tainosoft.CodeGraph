@@ -1,12 +1,13 @@
 using System.Text.Json;
 using CodeGraph.Indexing.Scip;
+using CodeGraph.Cli;
 using CodeGraph.Storage.Postgres;
 using Npgsql;
 
 static void Print(object? value) => Console.WriteLine(JsonSerializer.Serialize(value, new JsonSerializerOptions { WriteIndented = true }));
 if (args.Length == 0 || args[0] is "-h" or "--help")
 {
-    Console.WriteLine("tcg migrate | repo add --path <root> | index --repo <uuid> --scip <file> | status --repo <uuid> | symbols --repo <uuid> --query <text> | references --repo <uuid> --symbol <key>");
+    Console.WriteLine("tcg migrate | repo add --path <root> | index --repo <uuid> --scip <file> | sync --repo <uuid> --scip <file> | freshness --repo <uuid> | status --repo <uuid> | symbols --repo <uuid> --query <text> | references --repo <uuid> --symbol <key>");
     return 0;
 }
 using var cts = new CancellationTokenSource();
@@ -30,10 +31,14 @@ try
         case "repo" when args.Length > 1 && args[1] == "add":
             var repo = await store.RegisterAsync(Get("--path"), ct); Print(new { repo.Id }); break;
         case "index":
+        case "sync":
             var registered = await store.GetRepositoryAsync(RepositoryId(),ct);
-            var snapshot = await ScipImporter.ImportAsync(registered, Get("--scip"),ct);
-            await store.PublishAsync(snapshot,ct);
-            Print(await store.StatusAsync(registered.Id,ct)); break;
+            Print(await WorktreeRefresh.RunAsync(store, registered, Get("--scip"),ct)); break;
+        case "freshness":
+            var repoForCheck=await store.GetRepositoryAsync(RepositoryId(),ct);
+            var current=await store.StatusAsync(repoForCheck.Id,ct);
+            var live=await WorktreeRefresh.CaptureAsync(repoForCheck.Root,ct);
+            Print(new { status=current?.WorktreeFingerprint==live.Fingerprint?"matching_manifest":"stale_or_unverified", indexed=current, live.Commit, live.Fingerprint, changes=CodeGraph.Domain.ManifestDiff.Compare(current is null?null:await store.ManifestAsync(repoForCheck.Id,current.SnapshotId,ct),live) }); break;
         case "status":
             Print(await store.StatusAsync(RepositoryId(),ct) ?? throw new InvalidOperationException("No published index.")); break;
         case "symbols": Print(await store.FindSymbolsAsync(RepositoryId(),Get("--query"),20,ct)); break;

@@ -36,3 +36,5 @@ CREATE TABLE IF NOT EXISTS relationship (
 CREATE INDEX IF NOT EXISTS ix_symbol_name ON symbol(snapshot_id, name);
 CREATE INDEX IF NOT EXISTS ix_occurrence_document ON occurrence(snapshot_id,path);
 CREATE INDEX IF NOT EXISTS ix_rel_reverse ON relationship(snapshot_id,target_key,kind);
+
+ALTER TABLE snapshot ADD COLUMN IF NOT EXISTS worktree_manifest jsonb;

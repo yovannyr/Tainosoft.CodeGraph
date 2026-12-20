@@ -55,7 +55,8 @@ public sealed class PostgresTests
             Assert.Single(await store.FindOccurrencesAtAsync(repo.Id,graph.Id,key,true,10,ct));
             Assert.Single(await store.FindOccurrencesAtAsync(repo.Id,graph.Id,key,false,10,ct));
             var newer=graph with { Id=Guid.NewGuid(), Occurrences=[graph.Occurrences[0]] };
-            await store.PublishAsync(newer,ct);
+            await store.PublishIfCurrentAsync(newer,graph.Id,ct);
+            await Assert.ThrowsAsync<InvalidOperationException>(()=>store.PublishIfCurrentAsync(graph with {Id=Guid.NewGuid()},graph.Id,ct));
             Assert.Equal(newer.Id,(await store.StatusAsync(repo.Id,ct))!.SnapshotId);
             Assert.Equal(2,(await store.FindOccurrencesAtAsync(repo.Id,graph.Id,key,null,10,ct)).Count);
             Assert.Single(await store.FindOccurrencesAsync(repo.Id,key,10,ct));

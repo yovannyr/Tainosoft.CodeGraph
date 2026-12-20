@@ -43,12 +43,21 @@ public sealed class PostgresGraphStore(NpgsqlDataSource dataSource) : ICodeGraph
         await using var cmd = Command(c,"SELECT root FROM repository WHERE id=$1",null,id);
         return new(id, (string?)await cmd.ExecuteScalarAsync(ct) ?? throw new KeyNotFoundException("Unknown repository."));
     }
-    public async Task PublishAsync(GraphSnapshot s, CancellationToken ct)
+    public Task PublishAsync(GraphSnapshot s, CancellationToken ct) => PublishCoreAsync(s,null,false,ct);
+    public Task PublishIfCurrentAsync(GraphSnapshot s, Guid? expectedCurrent, CancellationToken ct) => PublishCoreAsync(s,expectedCurrent,true,ct);
+    private async Task PublishCoreAsync(GraphSnapshot s, Guid? expectedCurrent, bool compare, CancellationToken ct)
     {
         await using var c = await dataSource.OpenConnectionAsync(ct);
         await using var t = await c.BeginTransactionAsync(ct);
         await Execute(c,t,ct,"SELECT id FROM repository WHERE id=$1 FOR UPDATE",s.RepositoryId);
-        await Execute(c,t,ct,"INSERT INTO snapshot(id,repo_id,fingerprint,analyzer,artifact_sha256) VALUES($1,$2,$3,$4,$5)",s.Id,s.RepositoryId,s.Fingerprint,s.Analyzer,s.ArtifactSha256);
+        if(compare)
+        {
+            await using var head=Command(c,"SELECT snapshot_id FROM current_snapshot WHERE repo_id=$1",t,s.RepositoryId);
+            var actual=(Guid?)await head.ExecuteScalarAsync(ct);
+            if(actual!=expectedCurrent) throw new InvalidOperationException("Concurrent publication detected; refresh again.");
+        }
+        await Execute(c,t,ct,"INSERT INTO snapshot(id,repo_id,fingerprint,analyzer,artifact_sha256,worktree_manifest) VALUES($1,$2,$3,$4,$5,$6::jsonb)",s.Id,s.RepositoryId,s.Fingerprint,s.Analyzer,s.ArtifactSha256,
+            s.Manifest is null ? new TypedNull(NpgsqlTypes.NpgsqlDbType.Text) : System.Text.Json.JsonSerializer.Serialize(s.Manifest));
         // Binary COPY keeps publication inside one transaction and avoids per-symbol round trips.
         await using (var w=await c.BeginBinaryImportAsync("COPY document(snapshot_id,path,language,sha256,byte_length,encoding) FROM STDIN (FORMAT BINARY)",ct))
         { foreach(var d in s.Documents) { await w.StartRowAsync(ct); await w.WriteAsync(s.Id,ct); await w.WriteAsync(d.Path,ct); await w.WriteAsync(d.Language,ct); await w.WriteAsync(d.Sha256,ct); await w.WriteAsync(d.ByteLength,ct); await w.WriteAsync(d.PositionEncoding,ct); } await w.CompleteAsync(ct); }
@@ -70,11 +79,17 @@ public sealed class PostgresGraphStore(NpgsqlDataSource dataSource) : ICodeGraph
             SELECT s.id,s.fingerprint,s.analyzer,s.published_at,
               (SELECT count(*) FROM document WHERE snapshot_id=s.id),
               (SELECT count(*) FROM symbol WHERE snapshot_id=s.id),
-              (SELECT count(*) FROM occurrence WHERE snapshot_id=s.id)
+              (SELECT count(*) FROM occurrence WHERE snapshot_id=s.id),s.artifact_sha256,s.worktree_manifest->>'Commit',s.worktree_manifest->>'Fingerprint'
             FROM snapshot s WHERE s.repo_id=$1 AND s.id=COALESCE($2::uuid,(SELECT snapshot_id FROM current_snapshot WHERE repo_id=$1))
             """,null,id,(object?)snapshotId ?? new TypedNull(NpgsqlTypes.NpgsqlDbType.Uuid));
         await using var r=await cmd.ExecuteReaderAsync(ct);
-        return await r.ReadAsync(ct) ? new(r.GetGuid(0),r.GetString(1),r.GetString(2),r.GetDateTime(3),r.GetInt64(4),r.GetInt64(5),r.GetInt64(6)) : null;
+        return await r.ReadAsync(ct) ? new(r.GetGuid(0),r.GetString(1),r.GetString(2),r.GetDateTime(3),r.GetInt64(4),r.GetInt64(5),r.GetInt64(6),r.GetString(7),r.IsDBNull(8)?null:r.GetString(8),r.IsDBNull(9)?null:r.GetString(9)) : null;
+    }
+    public async Task<WorktreeManifest?> ManifestAsync(Guid id,Guid snapshotId,CancellationToken ct)
+    {
+        await using var c=await dataSource.OpenConnectionAsync(ct);
+        await using var cmd=Command(c,"SELECT worktree_manifest::text FROM snapshot WHERE repo_id=$1 AND id=$2",null,id,snapshotId);
+        return await cmd.ExecuteScalarAsync(ct) is string json ? System.Text.Json.JsonSerializer.Deserialize<WorktreeManifest>(json) : null;
     }
     public Task<IReadOnlyList<SymbolHit>> FindSymbolsAsync(Guid id,string query,int limit,CancellationToken ct)
         => ReadSymbolsAsync(id,null,query,limit,ct);

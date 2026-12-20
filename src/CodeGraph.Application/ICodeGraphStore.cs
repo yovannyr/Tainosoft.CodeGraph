@@ -6,6 +6,8 @@ public interface ICodeGraphStore
     Task<Repository> RegisterAsync(string root, CancellationToken ct);
     Task<Repository> GetRepositoryAsync(Guid id, CancellationToken ct);
     Task PublishAsync(GraphSnapshot snapshot, CancellationToken ct);
+    Task PublishIfCurrentAsync(GraphSnapshot snapshot, Guid? expectedCurrent, CancellationToken ct);
+    Task<WorktreeManifest?> ManifestAsync(Guid repositoryId, Guid snapshotId, CancellationToken ct);
     Task<SnapshotStatus?> StatusAsync(Guid repositoryId, CancellationToken ct);
     Task<SnapshotStatus?> SnapshotAsync(Guid repositoryId, Guid snapshotId, CancellationToken ct);
     Task<IReadOnlyList<SymbolHit>> FindSymbolsAtAsync(Guid repositoryId, Guid snapshotId, string query, int limit, CancellationToken ct);

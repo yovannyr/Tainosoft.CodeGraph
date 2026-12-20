@@ -1,0 +1,76 @@
+using System.Diagnostics;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using CodeGraph.Domain;
+using CodeGraph.Application;
+using CodeGraph.Indexing.Scip;
+
+namespace CodeGraph.Cli;
+
+public static class WorktreeRefresh
+{
+    private static bool Relevant(string p) => new[]{".cs",".rs",".csproj",".sln",".slnx",".props",".targets",".toml",".lock",".json",".editorconfig",".config",".yml",".yaml",".bpmn"}.Any(e=>p.EndsWith(e,StringComparison.OrdinalIgnoreCase))
+        && !p.Split('/').Any(s=>new[]{".git","bin","obj","target","node_modules",".vs"}.Contains(s,StringComparer.OrdinalIgnoreCase))
+        && !p.Split('/').Any(s=>s.Equals(".env",StringComparison.OrdinalIgnoreCase)||s.Contains("secret",StringComparison.OrdinalIgnoreCase)||s.Contains("credential",StringComparison.OrdinalIgnoreCase));
+    private static async Task<string> Git(string root,CancellationToken ct,params string[] args)
+    {
+        using var timeout=CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(TimeSpan.FromSeconds(30));
+        var psi=new ProcessStartInfo("git"){WorkingDirectory=root,RedirectStandardOutput=true,RedirectStandardError=true,UseShellExecute=false,CreateNoWindow=true,StandardOutputEncoding=new UTF8Encoding(false,true)};
+        psi.Environment.Remove("GIT_DIR");psi.Environment.Remove("GIT_WORK_TREE");psi.Environment.Remove("GIT_INDEX_FILE");
+        foreach(var arg in args) psi.ArgumentList.Add(arg);
+        using var p=Process.Start(psi)??throw new InvalidOperationException("Git unavailable.");
+        try {
+            var err=p.StandardError.ReadToEndAsync(timeout.Token);
+            var text=new StringBuilder();var buffer=new char[8192];int n;
+            while((n=await p.StandardOutput.ReadAsync(buffer,timeout.Token))>0)
+            { if(text.Length+n>8*1024*1024)throw new InvalidDataException("Git manifest exceeds limit.");text.Append(buffer,0,n); }
+            await p.WaitForExitAsync(timeout.Token);await err;
+            if(p.ExitCode!=0) throw new InvalidOperationException("Git worktree inspection failed.");
+            return text.ToString();
+        } finally {if(!p.HasExited)p.Kill(entireProcessTree:true);}
+    }
+    public static async Task<WorktreeManifest> CaptureAsync(string root,CancellationToken ct)
+    {
+        var top=Path.TrimEndingDirectorySeparator(Path.GetFullPath((await Git(root,ct,"rev-parse","--show-toplevel")).Trim()));
+        if(!string.Equals(top,root,OperatingSystem.IsWindows()?StringComparison.OrdinalIgnoreCase:StringComparison.Ordinal))throw new InvalidOperationException("Register the Git worktree root.");
+        var commit=(await Git(root,ct,"rev-parse","HEAD")).Trim();
+        var paths=(await Git(root,ct,"ls-files","-z","--cached")).Split('\0',StringSplitOptions.RemoveEmptyEntries).Where(Relevant).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
+        if(paths.Length>100_000)throw new InvalidDataException("Too many tracked files.");
+        var files=new List<ManifestFile>();
+        foreach(var relative in paths)
+        {
+            ct.ThrowIfCancellationRequested();
+            try {
+                var full=ScipImporter.SafeSourcePath(root,relative);
+                await using var stream=File.OpenRead(full);
+                if(stream.Length>4*1024*1024)throw new InvalidDataException("Tracked source/config exceeds 4 MiB.");
+                files.Add(new(relative,Convert.ToHexString(await SHA256.HashDataAsync(stream,ct)).ToLowerInvariant()));
+            } catch(FileNotFoundException){files.Add(new(relative,null));}
+              catch(DirectoryNotFoundException){files.Add(new(relative,null));}
+        }
+        var fingerprint=Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new{commit,files})))).ToLowerInvariant();
+        return new(commit,fingerprint,files);
+    }
+    public static async Task<object> RunAsync(ICodeGraphStore store,Repository repo,string artifact,CancellationToken ct)
+    {
+        var previous=await store.StatusAsync(repo.Id,ct);
+        var old=previous is null?null:await store.ManifestAsync(repo.Id,previous.SnapshotId,ct);
+        var before=await CaptureAsync(repo.Root,ct);
+        var changes=ManifestDiff.Compare(old,before);
+        var allowed=before.Files.Where(f=>f.Sha256!=null).Select(f=>f.Path).ToHashSet(StringComparer.Ordinal);
+        var graph=await ScipImporter.ImportAsync(repo,artifact,ct,allowed);
+        var after=await CaptureAsync(repo.Root,ct);
+        if(before.Fingerprint!=after.Fingerprint)throw new InvalidOperationException("Worktree changed while importing; regenerate the artifact.");
+        if(previous?.ArtifactSha256==graph.ArtifactSha256 && previous.WorktreeFingerprint==before.Fingerprint)
+            return new{status="unchanged",snapshot=previous,changes};
+        if(previous?.ArtifactSha256==graph.ArtifactSha256)
+            throw new InvalidOperationException("Worktree changed but artifact bytes did not; regenerate the complete semantic index.");
+        var hashes=before.Files.ToDictionary(f=>f.Path,f=>f.Sha256,StringComparer.Ordinal);
+        if(graph.Documents.Any(d=>hashes.GetValueOrDefault(d.Path)!=d.Sha256))throw new InvalidOperationException("Source changed during import.");
+        await store.PublishIfCurrentAsync(graph with{Manifest=before},previous?.SnapshotId,ct);
+        return new{status="published",snapshot=await store.SnapshotAsync(repo.Id,graph.Id,ct),changes,
+            warning="Full semantic artifact import; changed dependencies require regeneration by the trusted indexer."};
+    }
+}

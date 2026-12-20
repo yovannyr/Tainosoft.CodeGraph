@@ -12,7 +12,7 @@ public static class ScipImporter
     private static readonly HashSet<string> Exclude = new(StringComparer.OrdinalIgnoreCase)
         { ".git", "bin", "obj", "target", "node_modules", ".vs" };
 
-    public static async Task<GraphSnapshot> ImportAsync(Repository repository, string artifact, CancellationToken ct = default)
+    public static async Task<GraphSnapshot> ImportAsync(Repository repository, string artifact, CancellationToken ct = default, IReadOnlySet<string>? allowedPaths = null)
     {
         if (new FileInfo(artifact).Length > 128L * 1024 * 1024) throw new InvalidDataException("SCIP artifact exceeds 128 MiB.");
         var bytes = await File.ReadAllBytesAsync(artifact, ct);
@@ -54,6 +54,7 @@ public static class ScipImporter
             var parts = doc.RelativePath.Split('/');
             if (parts.Any(Exclude.Contains)) continue;
             if (!doc.RelativePath.EndsWith(".cs", StringComparison.OrdinalIgnoreCase)) continue;
+            if (allowedPaths is not null && !allowedPaths.Contains(doc.RelativePath)) continue;
             var full = SafeSourcePath(repository.Root, doc.RelativePath);
             if (!paths.Add(doc.RelativePath)) throw new InvalidDataException("Duplicate document.");
             if (new FileInfo(full).Length > 4 * 1024 * 1024) throw new InvalidDataException("Source file exceeds 4 MiB.");
