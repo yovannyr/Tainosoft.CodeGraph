@@ -45,7 +45,7 @@ public sealed class IncrementalStorageTests
                 catch(InvalidOperationException){return false;}
             }
             var wins=await Task.WhenAll(Attempt(Guid.NewGuid()),Attempt(Guid.NewGuid()));
-            Assert.Single(wins.Where(x=>x));
+            Assert.Single(wins,x=>x);
             var before=(await store.StatusAsync(repo.Id,ct))!.SnapshotId;
             using var cancel=new CancellationTokenSource();cancel.Cancel();
             await Assert.ThrowsAnyAsync<OperationCanceledException>(()=>store.PublishIfCurrentAsync(latest with{Id=Guid.NewGuid()},before,cancel.Token));

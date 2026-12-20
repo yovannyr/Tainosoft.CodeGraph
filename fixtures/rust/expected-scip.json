@@ -83,5 +83,45 @@
         "definition": false
       }
     ]
+  },
+  {
+    "name": "calc module",
+    "occurrences": [
+      {
+        "path": "src/lib.rs",
+        "range": {
+          "startLine": 0,
+          "startColumn": 8,
+          "endLine": 0,
+          "endColumn": 12
+        },
+        "definition": true
+      },
+      {
+        "path": "src/lib.rs",
+        "range": {
+          "startLine": 2,
+          "startColumn": 8,
+          "endLine": 2,
+          "endColumn": 12
+        },
+        "definition": false
+      }
+    ]
+  },
+  {
+    "name": "Calculator impl method",
+    "occurrences": [
+      {
+        "path": "src/calc.rs",
+        "range": {
+          "startLine": 3,
+          "startColumn": 7,
+          "endLine": 3,
+          "endColumn": 10
+        },
+        "definition": true
+      }
+    ]
   }
 ]
