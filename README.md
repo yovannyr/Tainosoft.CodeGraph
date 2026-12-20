@@ -58,6 +58,7 @@ Available core read-only tools: `list_repositories`, `index_status`, `find_symbo
 ## Refresh, Rust, benchmark and HTTP preview
 
 - Run `freshness --repo <UUID>` to inspect Git manifest changes; `sync --repo <UUID> --scip <file>` publishes a fresh complete artifact.
+- Offline external SCIP validation: [verify-artifact](docs/indexing/ArtifactVerification.md) checks independently defined symbol facts without running an indexer or database.
 - Opt-in C# CALLS enrichment: pass `--roslyn-manifest <json>` to index/sync; see [configuration](docs/indexing/Roslyn.md).
 - Generate Rust SCIP using a reviewed rust-analyzer installation for the exact Cargo workspace root; `cargo test --locked --all-features` describes the fixture test command. Actual external tool compatibility pending.
 - Benchmark: [paired protocol](docs/benchmarks/Protocol.md); `python3 scripts/benchmark.py observed.jsonl`.

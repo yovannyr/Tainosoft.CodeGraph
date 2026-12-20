@@ -9,7 +9,7 @@
 Implemented binary protobuf import with metadata/root validation, path/symlink checks, C# filtering, content SHA-256, local-symbol scoping, overloaded symbol keys preserved, definitions vs references, typed and legacy ranges, relationship types and snapshot data. CLI commands register/import/status/symbols/references; CLI help tested.
 - Latest local tests: 12 passed / 0 failed / 1 PostgreSQL test skipped locally. Includes constructed SCIP cases, UTF-8/UTF-16/UTF-32 range normalization and bounds checks, plus independent Roslyn compiler-derived SCIP fixture. Two separate C# compilations resolve both Calculator.Add overloads and verify their exact definition and cross-project reference spans, with CRLF and emoji. This is not a scip-dotnet compatibility test.
 - Real three-project fixture builds; 2 fixture tests passed / 0 failed.
-- Actual scip-dotnet tool acquisition was blocked by the security review after unexpected cloud metadata access; no external tool execution or alternative bypass attempted. Need a fresh compiler-generated SCIP artifact from a reviewed, trusted toolchain, plus PostgreSQL integration and validation against ground truth.
+- Actual scip-dotnet tool acquisition was blocked by the security review after unexpected cloud metadata access; no external tool execution or alternative bypass attempted. Need a fresh compiler-generated SCIP artifact from a reviewed, trusted toolchain. Added offline verify-artifact CLI, fixture expectations for exact overload definitions and references, including Unicode; verifier tests cover mismatched and duplicate keys. Actual external tool acceptance remains open. See docs/indexing/ArtifactVerification.md.
 - Current fingerprint covers source bytes at import, not Git or build config or proof that index and source match. Ranges normalize to UTF-16 and reject out-of-bounds positions or offsets splitting Unicode scalars.
 - Security and correctness improvements remaining: Git tracked-file allowlist, streaming/limits for very large symbol values, exact freshness validation, broader range and malformed artifact coverage, and full external-indexer compatibility.
 
@@ -43,7 +43,7 @@ Owner explicitly approved parallel development while SPEC-02 external compatibil
 Combined local build: 0 warnings, 0 errors; 19 tests passed, 1 PostgreSQL test skipped locally; 2 Python tests passed. CI 50684487027 succeeded (Linux, Windows, macOS and PostgreSQL). Owner explicitly authorized sequential development of all remaining specs with no further routine confirmations.
 
 ## Next steps
-1. Verify new CI, including PostgreSQL and all operating systems.
+1. Verify new CI for the follow-up worktree, Roslyn and external artifact verifier changes.
 2. Complete open external-tool and Codex acceptance gates; do not mark specs accepted without evidence.
 3. Verify new manifest-based Roslyn integration and worktree tests; complete incremental storage, external Rust compatibility, actual benchmark, HTTP integration and restore.
 
