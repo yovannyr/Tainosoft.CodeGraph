@@ -8,6 +8,20 @@ public sealed record ArtifactVerification(string Name,bool Passed,string? Symbol
 /// <summary>Compare independently specified source positions with semantic symbol identity.</summary>
 public static class ArtifactVerifier
 {
+    public static IReadOnlyList<string> VerifyIdentity(GraphSnapshot graph,string commit,string? analyzer,string? artifactSha256,string? expectedCommit)
+    {
+        var errors=new List<string>();
+        if(analyzer is not null&&(string.IsNullOrWhiteSpace(analyzer)||!string.Equals(graph.Analyzer,analyzer,StringComparison.Ordinal)))
+            errors.Add("Analyzer name/version mismatch.");
+        if(artifactSha256 is not null&&(!IsHex(artifactSha256,64)||!string.Equals(graph.ArtifactSha256,artifactSha256,StringComparison.OrdinalIgnoreCase)))
+            errors.Add("Artifact SHA-256 mismatch.");
+        if(expectedCommit is not null&&(!(IsHex(expectedCommit,40)||IsHex(expectedCommit,64))||!string.Equals(commit,expectedCommit,StringComparison.OrdinalIgnoreCase)))
+            errors.Add("Git commit mismatch.");
+        return errors;
+    }
+
+    private static bool IsHex(string value,int length)=>value.Length==length&&value.All(Uri.IsHexDigit);
+
     public static IReadOnlyList<ArtifactVerification> Verify(GraphSnapshot graph,IReadOnlyList<ExpectedSymbolGroup> groups)
     {
         if(groups.Count is <1 or >1000)throw new InvalidDataException("Supply 1–1000 expected symbol groups.");

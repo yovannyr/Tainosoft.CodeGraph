@@ -48,5 +48,30 @@
         "definition": false
       }
     ]
+  },
+  {
+    "name": "same signature in alternate namespace",
+    "occurrences": [
+      {
+        "path": "Core/AlternateCalculator.cs",
+        "range": {
+          "startLine": 3,
+          "startColumn": 15,
+          "endLine": 3,
+          "endColumn": 18
+        },
+        "definition": true
+      },
+      {
+        "path": "Consumer/AlternateFeature.cs",
+        "range": {
+          "startLine": 3,
+          "startColumn": 63,
+          "endLine": 3,
+          "endColumn": 66
+        },
+        "definition": false
+      }
+    ]
   }
 ]

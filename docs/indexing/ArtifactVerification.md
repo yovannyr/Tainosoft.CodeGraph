@@ -40,3 +40,11 @@ range spanning the module source file, not the identifier at the parent
 src/calc.rs, UTF-16 (0,0)–(5,0), and its matching reference at src/lib.rs
 (2,8)–(2,12). The expectation uses that actual protocol representation while
 still requiring the two exact positions to resolve to one common symbol.
+
+For external acceptance, pin the independently obtained expected analyzer
+metadata (name and version as printed by TCG), artifact SHA-256, and full Git
+commit with `--require-analyzer`, `--require-artifact-sha256` and
+`--require-commit`. The output also binds the expectation JSON by SHA-256.
+A mismatch fails verification. These pins do not authenticate the generator:
+the operator must separately verify artifact provenance. The C# expectations
+now also distinguish an identical Add signature in another namespace.

@@ -7,7 +7,7 @@ using Npgsql;
 static void Print(object? value) => Console.WriteLine(JsonSerializer.Serialize(value, new JsonSerializerOptions { WriteIndented = true }));
 if (args.Length == 0 || args[0] is "-h" or "--help")
 {
-    Console.WriteLine("tcg verify-artifact --path <root> --scip <file> --expect <json> | migrate | repo add --path <root> | index --repo <uuid> --scip <file> [--roslyn-manifest <json>] | sync --repo <uuid> --scip <file> [--roslyn-manifest <json>] | freshness --repo <uuid> | status --repo <uuid> | symbols --repo <uuid> --query <text> | references --repo <uuid> --symbol <key>");
+    Console.WriteLine("tcg verify-artifact --path <root> --scip <file> --expect <json> [--require-analyzer <name/version>] [--require-artifact-sha256 <hash>] [--require-commit <sha>] | migrate | repo add --path <root> | index --repo <uuid> --scip <file> [--roslyn-manifest <json>] | sync --repo <uuid> --scip <file> [--roslyn-manifest <json>] | freshness --repo <uuid> | status --repo <uuid> | symbols --repo <uuid> --query <text> | references --repo <uuid> --symbol <key>");
     return 0;
 }
 using var cts = new CancellationTokenSource();
@@ -29,14 +29,19 @@ try
         var paths=manifest.Files.Where(f=>f.Sha256!=null).Select(f=>f.Path).ToHashSet(StringComparer.Ordinal);
         var graph=await ScipImporter.ImportAsync(new CodeGraph.Domain.Repository(Guid.NewGuid(),root),Get("--scip"),ct,paths);
         var expectedFile=Get("--expect");
-        if(new FileInfo(expectedFile).Length>1024*1024)throw new InvalidDataException("Expected facts file exceeds 1 MiB.");
-        var groups=JsonSerializer.Deserialize<ExpectedSymbolGroup[]>(await File.ReadAllTextAsync(expectedFile,ct),new JsonSerializerOptions{PropertyNameCaseInsensitive=true})
+        var expectedBytes=await ScipImporter.ReadBoundedAsync(expectedFile,1024*1024,ct);
+        var groups=JsonSerializer.Deserialize<ExpectedSymbolGroup[]>(expectedBytes,new JsonSerializerOptions{PropertyNameCaseInsensitive=true})
             ??throw new InvalidDataException("Missing expected facts.");
         var evidence=ArtifactVerifier.Verify(graph,groups);
         var after=await WorktreeRefresh.CaptureAsync(root,ct);
         if(manifest.Fingerprint!=after.Fingerprint)throw new InvalidOperationException("Worktree changed during verification.");
-        var passed=evidence.All(x=>x.Passed);
-        Print(new{passed,graph.Analyzer,graph.ArtifactSha256,manifest.Commit,manifest.Fingerprint,groups=evidence,warning="Verifies declared positions only; not complete artifact correctness."});
+        var identity=ArtifactVerifier.VerifyIdentity(graph,manifest.Commit,
+            args.Contains("--require-analyzer")?Get("--require-analyzer"):null,
+            args.Contains("--require-artifact-sha256")?Get("--require-artifact-sha256"):null,
+            args.Contains("--require-commit")?Get("--require-commit"):null);
+        var passed=evidence.All(x=>x.Passed)&&identity.Count==0;
+        var expectationSha256=Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(expectedBytes)).ToLowerInvariant();
+        Print(new{passed,graph.Analyzer,graph.ArtifactSha256,manifest.Commit,manifest.Fingerprint,expectationSha256,identityErrors=identity,groups=evidence,warning="Declared facts and optional identity pins only; metadata is not proof of generator provenance."});
         return passed?0:2;
     }
     var connection = Environment.GetEnvironmentVariable("TCG_CONNECTION_STRING") ?? throw new InvalidOperationException("Set TCG_CONNECTION_STRING.");

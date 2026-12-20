@@ -4,6 +4,17 @@ namespace CodeGraph.UnitTests;
 public sealed class ArtifactVerifierTests
 {
     [Fact]
+    public void IdentityPinsRejectWrongAnalyzerArtifactAndCommit()
+    {
+        var artifact=new string('a',64);
+        var commit=new string('b',40);
+        var graph=new GraphSnapshot(Guid.NewGuid(),Guid.NewGuid(),"fingerprint","scip-dotnet 1.0",artifact,[],[],[],[]);
+        Assert.Empty(ArtifactVerifier.VerifyIdentity(graph,commit,"scip-dotnet 1.0",artifact.ToUpperInvariant(),commit));
+        Assert.Equal(3,ArtifactVerifier.VerifyIdentity(graph,commit,"fixture","invalid",new string('c',40)).Count);
+        Assert.Empty(ArtifactVerifier.VerifyIdentity(graph,commit,null,null,null));
+    }
+
+    [Fact]
     public void RequiresSameKeyAndDistinctOverloads()
     {
         SourceRange range=new(0,0,0,3);

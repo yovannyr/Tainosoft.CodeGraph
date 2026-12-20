@@ -111,7 +111,7 @@ public static class ScipImporter
             analyzer, Hash(bytes),
             docs, symbols.Values.ToArray(), occurrences.ToArray(), relationships.ToArray());
     }
-    private static async Task<byte[]> ReadBoundedAsync(string path,int maximum,CancellationToken ct)
+    public static async Task<byte[]> ReadBoundedAsync(string path,int maximum,CancellationToken ct)
     {
         await using var stream=File.OpenRead(path);
         var length=stream.Length;
