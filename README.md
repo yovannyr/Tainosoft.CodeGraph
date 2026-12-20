@@ -25,7 +25,7 @@ dotnet run --project src/CodeGraph.Cli -- symbols --repo $repo --query Engine
 dotnet run --project src/CodeGraph.Cli -- references --repo $repo --symbol "REPLACE_WITH_SYMBOL_KEY"
 ```
 
-All commands return JSON except help and errors. A reference result with roles bit 1 is a definition, not a usage. Ranges are half-open, zero-based, normalized to UTF-16 columns with source bounds checks; older C# SCIP indexes without a position encoding are interpreted as UTF-16. The published snapshot is immutable; its fingerprint covers imported file contents at import time, **not proof** that the indexer indexed those exact versions. Generate the artifact immediately before importing, without changing source. Freshness/Git tracking is SPEC-04. The CLI imports local SCIP artifacts; the separate read-only MCP host queries them.
+All commands return JSON except help and errors. A reference result with roles bit 1 is a definition, not a usage. Ranges are half-open, zero-based, normalized to UTF-16 columns with source bounds checks; older C# SCIP indexes without a position encoding are interpreted as UTF-16. The published snapshot is immutable; its fingerprint covers imported file contents at import time, **not proof** that the indexer indexed those exact versions. Generate the artifact immediately before importing, without changing source. The Git manifest also records tracked source/config hashes and HEAD; use freshness to compare it. It is not evidence that the external compiler indexed exactly those inputs. The CLI imports local SCIP artifacts; the separate read-only MCP host queries them.
 
 ## Codex MCP server (local stdio)
 
@@ -53,7 +53,14 @@ args = ["/absolute/path/publish/mcp/CodeGraph.Mcp.dll"]
 env_vars = ["TCG_CONNECTION_STRING", "TCG_MCP_REPOSITORIES"]
 ```
 
-Available read-only tools: `list_repositories`, `index_status`, `find_symbols`, `get_definition`, `find_references`, `get_code_context`. Responses include status, snapshot ID, warnings and truncation. Pass the snapshot ID from status to pin subsequent calls, and pass an exact symbol key from search. References are not inferred call edges. Context returns only definition snippets (maximum 12,000 characters, at most 5 results) if the local source hash matches the indexed bytes; stale/unavailable files return status and no text. Index freshness as a whole remains SPEC-04. The local process runs as the invoking OS user: do not expose it remotely; protect its approved working trees against concurrent untrusted filesystem changes, use least-privilege storage credentials. Code text is untrusted data.
+Available core read-only tools: `list_repositories`, `index_status`, `find_symbols`, `get_definition`, `find_references`, `get_code_context`. Responses include status, snapshot ID, warnings and truncation. Pass the snapshot ID from status to pin subsequent calls, and pass an exact symbol key from search. Additional tools: get_implementations, get_callers, get_callees, analyze_impact and find_related_tests. They return partial, bounded explicit graph evidence; references are not inferred call edges. Context returns only definition snippets (maximum 12,000 characters, at most 5 results) if the local source hash matches the indexed bytes; stale/unavailable files return status and no text. Use the CLI freshness command for worktree manifest comparison. The local process runs as the invoking OS user: do not expose it remotely; protect its approved working trees against concurrent untrusted filesystem changes, use least-privilege storage credentials. Code text is untrusted data.
+
+## Refresh, Rust, benchmark and HTTP preview
+
+- Run `freshness --repo <UUID>` to inspect Git manifest changes; `sync --repo <UUID> --scip <file>` publishes a fresh complete artifact.
+- Generate Rust SCIP using a reviewed rust-analyzer installation for the exact Cargo workspace root; `cargo test --locked --all-features` describes the fixture test command. Actual external tool compatibility pending.
+- Benchmark: [paired protocol](docs/benchmarks/Protocol.md); `python3 scripts/benchmark.py observed.jsonl`.
+- HTTP preview: [Linux deployment and security](docs/deployment/Linux.md).
 
 ## Test
 ```sh
@@ -67,7 +74,7 @@ The database test verifies repeated migration, publishing, reference lookup and 
 The fixture contains two production projects plus a test project, overloaded methods, interface and Unicode. Unit tests use both constructed protobuf messages and an independent Roslyn compiler-derived SCIP fixture validating overloads and cross-project references. External scip-dotnet compatibility remains pending. Follow the [official scip-dotnet docs](https://github.com/sourcegraph/scip-dotnet) to generate SCIP on a trusted dev machine; artifact must be rooted at the registered directory.
 
 ## Limits
-Local CLI with explicitly registered roots only; C# files only; artifact capped at 128 MiB and source files 4 MiB; in-memory parse (later streaming); no automatic indexer execution, no full Git ignore policy, no live freshness checks, no CALLS/test impact inference, MCP stdio only (no HTTP), no Rust yet. External symbols are inferred by absence of a local definition. Output limits are hit-count limits rather than token limits. The database is configured for local development; production authentication, ACL and resource controls are not yet implemented.
+Local CLI with explicitly registered Git roots; C# and Rust SCIP (Rust requires explicit encoding); artifact capped at 128 MiB and source files 4 MiB; in-memory parse; no automatic indexer execution. Full semantic regeneration and full snapshot publication, not row-level incremental updates. CALLS enrichment is not yet integrated; test candidates are heuristic. External Rust compatibility has not been validated. HTTP preview is loopback-only with a single service principal per instance. External symbols are inferred by absence of a local definition. Output limits are hit-count limits rather than token limits. The database is configured for local development; production deployment and multi-tenant authentication are not yet verified.
 
 ## Architecture / provenance
 See [specification](docs/specs/Specification.md), [status](docs/specs/Status.md) and [decisions](docs/architecture/Decisions.md). The SCIP schema is redistributed under Apache-2.0 in src/CodeGraph.Indexing.Scip/Protocol; the message Descriptor was renamed SymbolDescriptor for C# generation (wire tags unchanged). Upstream: https://github.com/scip-code/scip/blob/main/scip.proto.

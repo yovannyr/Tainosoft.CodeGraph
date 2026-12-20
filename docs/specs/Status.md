@@ -19,12 +19,32 @@ Owner explicitly approved parallel development while SPEC-02 external compatibil
 - Six read-only tools: list_repositories, index_status, find_symbols, get_definition, find_references, get_code_context.
 - Explicit repository allowlist, immutable snapshot scoping, bounded result counts and code excerpts; SHA-256 verification before returning source. No shell, index writes, arbitrary file reads, or HTTP transport.
 - Local .NET 11 build: 0 warnings / 0 errors. 15 tests passed, including a real subprocess MCP initialize/tools/list/tools/call test and stale/path denial tests; 1 PostgreSQL test skipped locally due socket restrictions.
-- Database CI test extends snapshot isolation and all six MCP tools, including stale context. New CI result pending.
+- Database CI test extends snapshot isolation and all six MCP tools, including stale context. CI 50678488264 passed, including 16 database-job tests and all three OS jobs.
 - Codex setup instructions in README. Actual Codex agent session on owner's machine remains unverified. Full source freshness, cross-repository auth and race-proof file opening beyond trusted local OS context remain future work.
 
+## SPEC-04 Refresh — implemented, acceptance pending
+- Git worktree manifest includes tracked source/config SHA-256, HEAD and per-root identity. Freshness diff detects additions, modifications and deletions. Compare-and-swap guards concurrent publication; failed imports preserve last good snapshot.
+- Full semantic artifact regeneration and full database snapshot publication remain required; row-level incremental storage and dependent invalidation verification remain open. No automatic compiler launch.
+
+## SPEC-05 Impact — partial implementation
+- Added five read-only MCP tools: get_implementations, get_callers, get_callees, analyze_impact and find_related_tests. Depth 1–3, max 20 hops, cycle detection and reason paths. Candidate tests are heuristic path matches, not coverage.
+- CALLS traversal only accepts explicit CALLS edges. Production Roslyn enrichment still needs implementation and validation, so empty call results are partial.
+
+## SPEC-06 Rust — partial implementation
+- Import .rs with explicit position encoding, preserve SCIP implementation relationships, add Cargo feature fixture and unit test for Unicode and trait relationship. Missing encoding fails closed.
+- No real rust-analyzer SCIP generated or Cargo build executed in this environment. Rust CALLS unsupported.
+
+## SPEC-07 Benchmark — harness implemented, empirical evaluation pending
+- Paired JSONL protocol and Python aggregator; reports actual paired counts and missing tokens as null. Two aggregation tests passed; not agent benchmark results. Need 10–20 actual tasks on VertexBPMN and Rust, matched sessions and recorded measurements.
+
+## SPEC-08 Central server — preview, acceptance pending
+- ASP.NET Core .NET 11 with SDK Streamable HTTP in stateless mode, bearer auth, loopback only, request/rate limits, REST queries and same repo allowlist. One principal per process; no multi-tenant identity provider. Linux/proxy and backup instructions provided. Authentication unit test passes; real HTTP integration, cross-repository transport and restore not yet verified. No public deployment.
+
+Combined local build: 0 warnings, 0 errors; 19 tests passed, 1 PostgreSQL test skipped locally; 2 Python tests passed. CI for these changes pending. Owner explicitly authorized sequential development of all remaining specs with no further routine confirmations.
+
 ## Next steps
-1. Verify complete CI for SPEC-03 and its database-backed MCP calls.
-2. Complete SPEC-02 compatibility with reviewed external scip-dotnet toolchain; do not mark it complete without evidence.
-3. Verify Codex installation on owner's machine; close SPEC-03 after acceptance, then implement SPEC-04 incremental refresh.
+1. Verify new CI, including PostgreSQL and all operating systems.
+2. Complete open external-tool and Codex acceptance gates; do not mark specs accepted without evidence.
+3. Implement and verify remaining incremental storage, Roslyn enrichment, external Rust compatibility, actual benchmark, HTTP integration and restore.
 
 Public repository: https://github.com/yovannyr/Tainossoft.CodeGraph .
