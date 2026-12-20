@@ -61,10 +61,14 @@ public sealed class RoslynFixtureTests
             var artifact=Path.Combine(root,"compiler.scip");
             await File.WriteAllBytesAsync(artifact,index.ToByteArray());
             var graph=await ScipImporter.ImportAsync(new Repository(Guid.NewGuid(),root),artifact);
+            graph=RoslynEnricher.AddCalls(graph,consumer);
+            var calls=graph.Relationships.Where(r=>r.Kind=="CALLS").ToArray();
+            Assert.Equal(2,calls.Length);
             var overloads=graph.Symbols.Where(s=>s.Key.Contains("Fixture.Core.Calculator.Add(")).ToArray();
             Assert.Equal(2,overloads.Length);
             foreach (var overload in overloads)
             {
+                Assert.Single(calls,e=>e.To==overload.Key);
                 var occurrences=graph.Occurrences.Where(x=>x.SymbolKey==overload.Key).ToArray();
                 var definition=Assert.Single(occurrences,x=>x.IsDefinition);
                 var reference=Assert.Single(occurrences,x=>!x.IsDefinition);
