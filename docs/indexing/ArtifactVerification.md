@@ -33,3 +33,10 @@ explicitly uses UTF-8 positions (see its
 [SCIP implementation](https://github.com/rust-lang/rust-analyzer/blob/master/crates/rust-analyzer/src/cli/scip.rs));
 the importer converts those positions to UTF-16 before comparison.
 These are expected facts, not a confirmed rust-analyzer test run.
+
+For the pinned rust-analyzer 1.100.1, a file-backed module has its definition
+range spanning the module source file, not the identifier at the parent
+`mod` statement. CI 50691113299 captured the exact calc module definition:
+src/calc.rs, UTF-16 (0,0)–(5,0), and its matching reference at src/lib.rs
+(2,8)–(2,12). The expectation uses that actual protocol representation while
+still requiring the two exact positions to resolve to one common symbol.

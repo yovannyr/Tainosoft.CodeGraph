@@ -92,7 +92,7 @@
         "range": {
           "startLine": 0,
           "startColumn": 0,
-          "endLine": 0,
+          "endLine": 5,
           "endColumn": 0
         },
         "definition": true
