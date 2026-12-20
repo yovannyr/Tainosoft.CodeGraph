@@ -29,6 +29,9 @@
   <ItemGroup>
     <Reference Include="Microsoft.CodeAnalysis"><HintPath>$(MSBuildToolsPath)/Roslyn/bincore/Microsoft.CodeAnalysis.dll</HintPath></Reference>
     <Reference Include="Microsoft.CodeAnalysis.CSharp"><HintPath>$(MSBuildToolsPath)/Roslyn/bincore/Microsoft.CodeAnalysis.CSharp.dll</HintPath></Reference>
+    <None Include="../../fixtures/dotnet/Core/AlternateCalculator.cs" Link="FixtureSources/AlternateCalculator.cs" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../fixtures/dotnet/Consumer/AlternateFeature.cs" Link="FixtureSources/AlternateFeature.cs" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../fixtures/dotnet/expected-scip.json" Link="FixtureSources/expected-scip.json" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../fixtures/dotnet/Core/Calculator.cs" Link="FixtureSources/Calculator.cs" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../fixtures/dotnet/Consumer/Feature.cs" Link="FixtureSources/Feature.cs" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>

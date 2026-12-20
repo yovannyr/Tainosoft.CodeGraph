@@ -21,7 +21,7 @@ public sealed class RoslynFixtureTests
         Directory.CreateDirectory(root);
         try
         {
-            var sources = new[] { "Calculator.cs", "Feature.cs" };
+            var sources = new[] { "Calculator.cs", "Feature.cs", "AlternateCalculator.cs", "AlternateFeature.cs" };
             var trees = new List<SyntaxTree>();
             foreach (var name in sources)
             {
@@ -33,14 +33,14 @@ public sealed class RoslynFixtureTests
             var runtimeRefs = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!)
                 .Split(Path.PathSeparator).Distinct().Select(path => MetadataReference.CreateFromFile(path)).ToArray();
             var options = new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary);
-            var core = CSharpCompilation.Create("Fixture.Core", [trees[0]], runtimeRefs, options);
-            var consumer = CSharpCompilation.Create("Fixture.Consumer", [trees[1]], runtimeRefs.Append<MetadataReference>(core.ToMetadataReference()), options);
+            var core = CSharpCompilation.Create("Fixture.Core", [trees[0],trees[2]], runtimeRefs, options);
+            var consumer = CSharpCompilation.Create("Fixture.Consumer", [trees[1],trees[3]], runtimeRefs.Append<MetadataReference>(core.ToMetadataReference()), options);
             Assert.Empty(core.GetDiagnostics().Where(d=>d.Severity==DiagnosticSeverity.Error));
             Assert.Empty(consumer.GetDiagnostics().Where(d=>d.Severity==DiagnosticSeverity.Error));
             var index = new ScipIndex { Metadata = new() { ProjectRoot = new Uri(root+Path.DirectorySeparatorChar).AbsoluteUri,
                 ToolInfo = new(){ Name = "TCG Roslyn compiler fixture", Version = typeof(CSharpCompilation).Assembly.GetName().Version!.ToString() } } };
             string Key(IMethodSymbol method) => $"scip-tcg nuget {method.ContainingAssembly.Name} 1.0 `{method.GetDocumentationCommentId()}`().";
-            foreach (var (comp,tree) in new[] { (core,trees[0]), (consumer,trees[1]) })
+            foreach (var (comp,tree) in new[] { (core,trees[0]), (consumer,trees[1]), (core,trees[2]), (consumer,trees[3]) })
             {
                 var model = comp.GetSemanticModel(tree);
                 var doc = new Document { RelativePath=tree.FilePath, Language="csharp", Text=tree.ToString(), PositionEncoding=PositionEncoding.Utf16CodeUnitOffsetFromLineStart };
@@ -66,8 +66,8 @@ public sealed class RoslynFixtureTests
             var manifest=Path.Combine(root,"roslyn.json");
             var paths=((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator).Distinct().Where(p=>p.EndsWith(".dll",StringComparison.OrdinalIgnoreCase)).ToArray();
             await File.WriteAllTextAsync(manifest,System.Text.Json.JsonSerializer.Serialize(new[]{
-                new RoslynProject("Fixture.Core",["Calculator.cs"],paths),
-                new RoslynProject("Fixture.Consumer",["Feature.cs"],paths,["Fixture.Core"])}));
+                new RoslynProject("Fixture.Core",["Calculator.cs","AlternateCalculator.cs"],paths),
+                new RoslynProject("Fixture.Consumer",["Feature.cs","AlternateFeature.cs"],paths,["Fixture.Core"])}));
             var original=await ScipImporter.ImportAsync(new Repository(graph.RepositoryId,root),artifact);
             var enriched=await RoslynProjectManifest.EnrichAsync(original,new Repository(graph.RepositoryId,root),manifest);
             Assert.Equal(calls.OrderBy(e=>e.To),enriched.Relationships.Where(r=>r.Kind=="CALLS").OrderBy(e=>e.To));
@@ -75,7 +75,15 @@ public sealed class RoslynFixtureTests
             await File.AppendAllTextAsync(Path.Combine(root,"Feature.cs"),"// changed");
             await Assert.ThrowsAsync<InvalidDataException>(()=>RoslynProjectManifest.EnrichAsync(original,new Repository(graph.RepositoryId,root),manifest));
             await File.WriteAllTextAsync(Path.Combine(root,"Feature.cs"),trees[1].ToString());
-            Assert.Equal(2,calls.Length);
+            Assert.Equal(3,calls.Length);
+            var expected=System.Text.Json.JsonSerializer.Deserialize<ExpectedSymbolGroup[]>(
+                await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory,"FixtureSources","expected-scip.json")),
+                new System.Text.Json.JsonSerializerOptions{PropertyNameCaseInsensitive=true})!;
+            // The test copies only source filenames into a temporary root. Preserve the independently
+            // specified exact UTF-16 range and identity of each group.
+            expected=expected.Select(g=>g with {Occurrences=g.Occurrences.Select(o=>o with {Path=Path.GetFileName(o.Path)}).ToArray()}).ToArray();
+            Assert.Equal(3,expected.Length);
+            Assert.All(ArtifactVerifier.Verify(graph,expected),result=>Assert.True(result.Passed,result.Error));
             var overloads=graph.Symbols.Where(s=>s.Key.Contains("Fixture.Core.Calculator.Add(")).ToArray();
             Assert.Equal(2,overloads.Length);
             foreach (var overload in overloads)
