@@ -14,10 +14,13 @@ def parse_events(lines):
     usage = []
     calls = {}
     failed = False
+    threads = []
     for line in lines:
         if not line.strip():
             continue
         event = json.loads(line)
+        if event.get("type") == "thread.started":
+            threads.append(event.get("thread_id"))
         if event.get("type") == "turn.completed":
             usage.append(event.get("usage", {}))
         if event.get("type") in ("turn.failed", "error"):
@@ -31,7 +34,11 @@ def parse_events(lines):
         values = [u.get(key) for u in usage]
         return sum(values) if values and all(type(v) is int and v >= 0 for v in values) else None
     graph_calls = sum(item.get("type") == "mcp_tool_call" and item.get("server") == "tainosoft-codegraph" for item in calls.values())
-    return {"input_tokens": tokens("input_tokens"), "output_tokens": tokens("output_tokens"),
+    successful_graph_calls = sum(item.get("type") == "mcp_tool_call" and item.get("server") == "tainosoft-codegraph"
+                                 and item.get("status") == "completed" and not item.get("error") and isinstance(item.get("result"), dict)
+                                 for item in calls.values())
+    return {"thread_id": threads[0] if len(threads) == 1 and isinstance(threads[0], str) else None,
+            "successful_graph_tool_calls": successful_graph_calls, "input_tokens": tokens("input_tokens"), "output_tokens": tokens("output_tokens"),
             "cached_input_tokens": tokens("cached_input_tokens"), "tool_calls": len(calls),
             "graph_tool_calls": graph_calls, "completed_turns": len(usage), "turn_failed": failed}
 
@@ -56,6 +63,9 @@ def run(args):
     out.mkdir(parents=True, exist_ok=False)
     version = subprocess.check_output([args.codex, "--version"], text=True).strip()
     settings = hashlib.sha256(json.dumps({"cli":version,"settings":args.settings_id,"model":args.model,"sandbox":"read-only"},sort_keys=True).encode()).hexdigest()
+    (out/"manifest.json").write_text(json.dumps({"cli":version,"model":args.model,"settings":settings,"seed":args.seed,
+        "repetitions":args.repetitions,"tasks":[{"id":t["id"],"revision":t["revision"],"project":t.get("project"),"repository_id":t.get("repository_id"),"snapshot_id":t.get("snapshot_id"),
+          "prompt_sha256":hashlib.sha256(t["prompt"].encode()).hexdigest()} for t in tasks]},indent=2),encoding="utf-8")
     rng = random.Random(args.seed)
     for task in tasks:
         repo = Path(task["repo"]).resolve()
@@ -81,7 +91,7 @@ def run(args):
                 observed = parse_events(trace.read_text(encoding="utf-8").splitlines())
                 row = dict(task=task["id"],repetition=rep,model=args.model,settings=settings,revision=task["revision"],
                            arm=arm,correct=None,tests_passed=None,elapsed_seconds=elapsed,index_seconds=task.get("index_seconds") if arm=="graph" else 0,
-                           exit_code=result.returncode,trace=trace.name,**observed)
+                           exit_code=result.returncode,trace=trace.name,trace_sha256=hashlib.sha256(trace.read_bytes()).hexdigest(),**observed)
                 with (out/"observed.jsonl").open("a",encoding="utf-8") as file:
                     file.write(json.dumps(row,allow_nan=False)+"\n")
     return out

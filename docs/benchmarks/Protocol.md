@@ -41,3 +41,24 @@ benchmark.py on the graded JSONL. Tool calls count unique completed command,
 MCP and web-search events; this is not a quota counter. The runner currently
 supports read-only investigation tasks, not code-edit/build tasks. Actual
 VertexBPMN and Rust coding-agent runs remain unmeasured.
+
+## External acceptance checks
+
+The runner now saves a manifest with the task prompt hashes, exact revisions,
+project category, repository and snapshot IDs, model and settings identifier.
+For representative acceptance label tasks `project` as `VertexBPMN` or
+`Rust` and set `repository_id`, `snapshot_id` and measured `index_seconds`
+for each graph arm. Grade into a separate JSONL file, changing only
+`correct` and `tests_passed`. Keep source and answer keys private.
+
+```sh
+python3 scripts/verify_acceptance.py benchmark private-results graded.jsonl
+```
+
+This checks 10–20 distinct tasks covering both projects, every paired arm,
+trace SHA-256, fresh thread IDs, successful turns, raw reported token counts,
+no graph calls in baseline and a successful graph response from the pinned
+snapshot. It rejects altered observed metrics. The input-token reduction
+target uses **total reported input**, not separately measured exploration
+tokens; it is not a quota estimate. Trace consistency does not prove that the
+model, index, timestamps, or grading are authentic; review their provenance.
