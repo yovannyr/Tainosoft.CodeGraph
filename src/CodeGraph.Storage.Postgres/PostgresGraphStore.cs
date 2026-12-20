@@ -50,23 +50,68 @@ public sealed class PostgresGraphStore(NpgsqlDataSource dataSource) : ICodeGraph
         await using var c = await dataSource.OpenConnectionAsync(ct);
         await using var t = await c.BeginTransactionAsync(ct);
         await Execute(c,t,ct,"SELECT id FROM repository WHERE id=$1 FOR UPDATE",s.RepositoryId);
-        if(compare)
+        Guid? actual;
+        await using(var head=Command(c,"SELECT snapshot_id FROM current_snapshot WHERE repo_id=$1",t,s.RepositoryId))
+            actual=(Guid?)await head.ExecuteScalarAsync(ct);
+        if(compare&&actual!=expectedCurrent)throw new InvalidOperationException("Concurrent publication detected; refresh again.");
+        var previous=new Dictionary<(string Table,int Bucket),(string Hash,int Count)>();
+        if(actual is { } parent)
         {
-            await using var head=Command(c,"SELECT snapshot_id FROM current_snapshot WHERE repo_id=$1",t,s.RepositoryId);
-            var actual=(Guid?)await head.ExecuteScalarAsync(ct);
-            if(actual!=expectedCurrent) throw new InvalidOperationException("Concurrent publication detected; refresh again.");
+            await using var q=Command(c,"SELECT fact_table,bucket,hash,row_count FROM snapshot_bucket WHERE snapshot_id=$1",t,parent);
+            await using var reader=await q.ExecuteReaderAsync(ct);
+            while(await reader.ReadAsync(ct))previous.Add((reader.GetString(0),reader.GetInt32(1)),(reader.GetString(2),reader.GetInt32(3)));
         }
         await Execute(c,t,ct,"INSERT INTO snapshot(id,repo_id,fingerprint,analyzer,artifact_sha256,worktree_manifest) VALUES($1,$2,$3,$4,$5,$6::jsonb)",s.Id,s.RepositoryId,s.Fingerprint,s.Analyzer,s.ArtifactSha256,
             s.Manifest is null ? new TypedNull(NpgsqlTypes.NpgsqlDbType.Text) : System.Text.Json.JsonSerializer.Serialize(s.Manifest));
-        // Binary COPY keeps publication inside one transaction and avoids per-symbol round trips.
-        await using (var w=await c.BeginBinaryImportAsync("COPY document(snapshot_id,path,language,sha256,byte_length,encoding) FROM STDIN (FORMAT BINARY)",ct))
-        { foreach(var d in s.Documents) { await w.StartRowAsync(ct); await w.WriteAsync(s.Id,ct); await w.WriteAsync(d.Path,ct); await w.WriteAsync(d.Language,ct); await w.WriteAsync(d.Sha256,ct); await w.WriteAsync(d.ByteLength,ct); await w.WriteAsync(d.PositionEncoding,ct); } await w.CompleteAsync(ct); }
-        await using (var w=await c.BeginBinaryImportAsync("COPY symbol(snapshot_id,key,name,kind,signature) FROM STDIN (FORMAT BINARY)",ct))
-        { foreach(var x in s.Symbols) { await w.StartRowAsync(ct); await w.WriteAsync(s.Id,ct); await w.WriteAsync(x.Key,ct); await w.WriteAsync(x.DisplayName,ct); await w.WriteAsync(x.Kind,ct); await w.WriteAsync(x.Signature,ct); } await w.CompleteAsync(ct); }
-        await using (var w=await c.BeginBinaryImportAsync("COPY occurrence(snapshot_id,symbol_key,path,sl,sc,el,ec,roles) FROM STDIN (FORMAT BINARY)",ct))
-        { foreach(var o in s.Occurrences) { await w.StartRowAsync(ct); await w.WriteAsync(s.Id,ct); await w.WriteAsync(o.SymbolKey,ct); await w.WriteAsync(o.Path,ct); await w.WriteAsync(o.Range.StartLine,ct); await w.WriteAsync(o.Range.StartColumn,ct); await w.WriteAsync(o.Range.EndLine,ct); await w.WriteAsync(o.Range.EndColumn,ct); await w.WriteAsync(o.Roles,ct); } await w.CompleteAsync(ct); }
-        await using (var w=await c.BeginBinaryImportAsync("COPY relationship(snapshot_id,source_key,target_key,kind) FROM STDIN (FORMAT BINARY)",ct))
-        { foreach(var r in s.Relationships) { await w.StartRowAsync(ct); await w.WriteAsync(s.Id,ct); await w.WriteAsync(r.From,ct); await w.WriteAsync(r.To,ct); await w.WriteAsync(r.Kind,ct); } await w.CompleteAsync(ct); }
+        // Reuse only full semantic equality, not merely unchanged file bytes.
+        long reused=0,written=0;
+        async Task Persist<T>(string table,string columns,IEnumerable<T> rows,Func<T,string> key,Func<NpgsqlBinaryImporter,T,Task> write)
+        {
+            var buckets=FactBuckets.Create(rows,key,ct);
+            var unchanged=buckets.Where(b=>previous.TryGetValue((table,b.Number),out var old)&&old.Hash==b.Hash&&old.Count==b.Rows.Count).ToArray();
+            if(unchanged.Length>0)
+            {
+                // All identifiers are internal fixed literals, never user input.
+                await using var copy=Command(c,$"INSERT INTO {table}(snapshot_id,bucket,{columns}) SELECT $1,bucket,{columns} FROM {table} WHERE snapshot_id=$2 AND bucket=ANY($3)",t,
+                    s.Id,actual!.Value,unchanged.Select(b=>b.Number).ToArray());
+                var copied=await copy.ExecuteNonQueryAsync(ct);
+                if(copied!=unchanged.Sum(b=>b.Rows.Count))throw new InvalidDataException("Previous semantic bucket has inconsistent row count.");
+                reused+=copied;
+            }
+            var oldNumbers=unchanged.Select(b=>b.Number).ToHashSet();
+            var changed=buckets.Where(b=>!oldNumbers.Contains(b.Number)).ToArray();
+            if(changed.Length>0)
+            {
+                await using var w=await c.BeginBinaryImportAsync($"COPY {table}(snapshot_id,bucket,{columns}) FROM STDIN (FORMAT BINARY)",ct);
+                foreach(var bucket in changed)
+                foreach(var row in bucket.Rows)
+                {
+                    await w.StartRowAsync(ct);await w.WriteAsync(s.Id,ct);await w.WriteAsync(bucket.Number,ct);
+                    await write(w,row);written++;
+                }
+                await w.CompleteAsync(ct);
+            }
+            if(buckets.Count>0)
+            {
+                await using var w=await c.BeginBinaryImportAsync("COPY snapshot_bucket(snapshot_id,fact_table,bucket,hash,row_count) FROM STDIN (FORMAT BINARY)",ct);
+                foreach(var bucket in buckets)
+                {
+                    await w.StartRowAsync(ct);await w.WriteAsync(s.Id,ct);await w.WriteAsync(table,ct);await w.WriteAsync(bucket.Number,ct);
+                    await w.WriteAsync(bucket.Hash,ct);await w.WriteAsync(bucket.Rows.Count,ct);
+                }
+                await w.CompleteAsync(ct);
+            }
+        }
+        await Persist("document","path,language,sha256,byte_length,encoding",s.Documents,d=>d.Path,async(w,d)=>{
+            await w.WriteAsync(d.Path,ct);await w.WriteAsync(d.Language,ct);await w.WriteAsync(d.Sha256,ct);await w.WriteAsync(d.ByteLength,ct);await w.WriteAsync(d.PositionEncoding,ct);});
+        await Persist("symbol","key,name,kind,signature",s.Symbols,x=>x.Key,async(w,x)=>{
+            await w.WriteAsync(x.Key,ct);await w.WriteAsync(x.DisplayName,ct);await w.WriteAsync(x.Kind,ct);await w.WriteAsync(x.Signature,ct);});
+        await Persist("occurrence","symbol_key,path,sl,sc,el,ec,roles",s.Occurrences,o=>o.Path,async(w,o)=>{
+            await w.WriteAsync(o.SymbolKey,ct);await w.WriteAsync(o.Path,ct);await w.WriteAsync(o.Range.StartLine,ct);await w.WriteAsync(o.Range.StartColumn,ct);
+            await w.WriteAsync(o.Range.EndLine,ct);await w.WriteAsync(o.Range.EndColumn,ct);await w.WriteAsync(o.Roles,ct);});
+        await Persist("relationship","source_key,target_key,kind",s.Relationships,r=>r.From,async(w,r)=>{
+            await w.WriteAsync(r.From,ct);await w.WriteAsync(r.To,ct);await w.WriteAsync(r.Kind,ct);});
+        await Execute(c,t,ct,"UPDATE snapshot SET reused_facts=$2,written_facts=$3 WHERE id=$1",s.Id,reused,written);
         await Execute(c,t,ct,"INSERT INTO current_snapshot VALUES($1,$2) ON CONFLICT(repo_id) DO UPDATE SET snapshot_id=excluded.snapshot_id",s.RepositoryId,s.Id);
         await t.CommitAsync(ct);
     }
@@ -79,11 +124,11 @@ public sealed class PostgresGraphStore(NpgsqlDataSource dataSource) : ICodeGraph
             SELECT s.id,s.fingerprint,s.analyzer,s.published_at,
               (SELECT count(*) FROM document WHERE snapshot_id=s.id),
               (SELECT count(*) FROM symbol WHERE snapshot_id=s.id),
-              (SELECT count(*) FROM occurrence WHERE snapshot_id=s.id),s.artifact_sha256,s.worktree_manifest->>'Commit',s.worktree_manifest->>'Fingerprint'
+              (SELECT count(*) FROM occurrence WHERE snapshot_id=s.id),s.artifact_sha256,s.worktree_manifest->>'Commit',s.worktree_manifest->>'Fingerprint',s.reused_facts,s.written_facts
             FROM snapshot s WHERE s.repo_id=$1 AND s.id=COALESCE($2::uuid,(SELECT snapshot_id FROM current_snapshot WHERE repo_id=$1))
             """,null,id,(object?)snapshotId ?? new TypedNull(NpgsqlTypes.NpgsqlDbType.Uuid));
         await using var r=await cmd.ExecuteReaderAsync(ct);
-        return await r.ReadAsync(ct) ? new(r.GetGuid(0),r.GetString(1),r.GetString(2),r.GetDateTime(3),r.GetInt64(4),r.GetInt64(5),r.GetInt64(6),r.GetString(7),r.IsDBNull(8)?null:r.GetString(8),r.IsDBNull(9)?null:r.GetString(9)) : null;
+        return await r.ReadAsync(ct) ? new(r.GetGuid(0),r.GetString(1),r.GetString(2),r.GetDateTime(3),r.GetInt64(4),r.GetInt64(5),r.GetInt64(6),r.GetString(7),r.IsDBNull(8)?null:r.GetString(8),r.IsDBNull(9)?null:r.GetString(9),r.GetInt64(10),r.GetInt64(11)) : null;
     }
     public async Task<WorktreeManifest?> ManifestAsync(Guid id,Guid snapshotId,CancellationToken ct)
     {

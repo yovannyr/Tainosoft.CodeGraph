@@ -87,6 +87,6 @@ public static class WorktreeRefresh
         if(graph.Documents.Any(d=>hashes.GetValueOrDefault(d.Path)!=d.Sha256))throw new InvalidOperationException("Source changed during import.");
         await store.PublishIfCurrentAsync(graph with{Manifest=before},previous?.SnapshotId,ct);
         return new{status="published",snapshot=await store.SnapshotAsync(repo.Id,graph.Id,ct),changes,
-            warning="Full semantic artifact import; changed dependencies require regeneration by the trusted indexer."};
+            warning="Full semantic regeneration required; unchanged semantic fact buckets reused by PostgreSQL, changed facts imported."};
     }
 }

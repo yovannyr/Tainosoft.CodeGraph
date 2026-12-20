@@ -12,7 +12,7 @@ public sealed record RelationshipFact(string From, string To, string Kind);
 public sealed record GraphSnapshot(Guid Id, Guid RepositoryId, string Fingerprint, string Analyzer, string ArtifactSha256,
     IReadOnlyList<DocumentFact> Documents, IReadOnlyList<SymbolFact> Symbols,
     IReadOnlyList<OccurrenceFact> Occurrences, IReadOnlyList<RelationshipFact> Relationships, WorktreeManifest? Manifest = null);
-public sealed record SnapshotStatus(Guid SnapshotId, string Fingerprint, string Analyzer, DateTime PublishedAt, long Documents, long Symbols, long Occurrences, string ArtifactSha256 = "", string? GitCommit = null, string? WorktreeFingerprint = null);
+public sealed record SnapshotStatus(Guid SnapshotId, string Fingerprint, string Analyzer, DateTime PublishedAt, long Documents, long Symbols, long Occurrences, string ArtifactSha256 = "", string? GitCommit = null, string? WorktreeFingerprint = null, long ReusedFacts = 0, long WrittenFacts = 0);
 public sealed record SymbolHit(string Key, string DisplayName, string Kind, string Signature, bool External);
 public sealed record OccurrenceHit(string Path, SourceRange Range, int Roles, string PositionEncoding, string SourceSha256);
 

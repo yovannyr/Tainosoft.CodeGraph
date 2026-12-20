@@ -38,3 +38,23 @@ CREATE INDEX IF NOT EXISTS ix_occurrence_document ON occurrence(snapshot_id,path
 CREATE INDEX IF NOT EXISTS ix_rel_reverse ON relationship(snapshot_id,target_key,kind);
 
 ALTER TABLE snapshot ADD COLUMN IF NOT EXISTS worktree_manifest jsonb;
+
+-- v2: semantic bucket reuse for incremental immutable publication.
+-- Legacy snapshots have no bucket manifest and safely fall back to full COPY.
+ALTER TABLE document ADD COLUMN IF NOT EXISTS bucket integer NOT NULL DEFAULT -1;
+ALTER TABLE symbol ADD COLUMN IF NOT EXISTS bucket integer NOT NULL DEFAULT -1;
+ALTER TABLE occurrence ADD COLUMN IF NOT EXISTS bucket integer NOT NULL DEFAULT -1;
+ALTER TABLE relationship ADD COLUMN IF NOT EXISTS bucket integer NOT NULL DEFAULT -1;
+ALTER TABLE snapshot ADD COLUMN IF NOT EXISTS reused_facts bigint NOT NULL DEFAULT 0;
+ALTER TABLE snapshot ADD COLUMN IF NOT EXISTS written_facts bigint NOT NULL DEFAULT 0;
+CREATE TABLE IF NOT EXISTS snapshot_bucket (
+ snapshot_id uuid NOT NULL REFERENCES snapshot(id) ON DELETE CASCADE,
+ fact_table text NOT NULL CHECK (fact_table IN ('document','symbol','occurrence','relationship')),
+ bucket integer NOT NULL CHECK(bucket BETWEEN 0 AND 255),
+ hash text NOT NULL, row_count integer NOT NULL CHECK(row_count>0),
+ PRIMARY KEY(snapshot_id,fact_table,bucket)
+);
+CREATE INDEX IF NOT EXISTS ix_document_bucket ON document(snapshot_id,bucket);
+CREATE INDEX IF NOT EXISTS ix_symbol_bucket ON symbol(snapshot_id,bucket);
+CREATE INDEX IF NOT EXISTS ix_occurrence_bucket ON occurrence(snapshot_id,bucket);
+CREATE INDEX IF NOT EXISTS ix_relationship_bucket ON relationship(snapshot_id,bucket);
