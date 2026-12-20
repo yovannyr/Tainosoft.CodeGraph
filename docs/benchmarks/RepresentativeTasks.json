@@ -1,0 +1,86 @@
+[
+  {
+    "id": "V01",
+    "project": "VertexBPMN",
+    "source": "https://github.com/VertexBPMN/VertexBPMN",
+    "revision": "33225ee8ba0b699a7a4642e4043e19ac69f5b4ab",
+    "prompt": "Trace the embedded workflow example from host construction through database initialization to deployment, task completion and retrieval of the final process instance. Work read-only. Report exact relative paths, symbol names and relevant line ranges, with a concise explanation based on this checkout. If CodeGraph is available, use it for navigation and verify source; otherwise use normal repository search. Do not edit/build/install or access the web."
+  },
+  {
+    "id": "V02",
+    "project": "VertexBPMN",
+    "source": "https://github.com/VertexBPMN/VertexBPMN",
+    "revision": "33225ee8ba0b699a7a4642e4043e19ac69f5b4ab",
+    "prompt": "Trace HTTP webhook ingress through invocation of the workflow trigger service. Identify the request fields forwarded and outcome-to-HTTP-status mapping. Identify the separate signature envelope freshness check. Work read-only. Report exact relative paths, symbol names and relevant line ranges, with a concise explanation based on this checkout. If CodeGraph is available, use it for navigation and verify source; otherwise use normal repository search. Do not edit/build/install or access the web."
+  },
+  {
+    "id": "V03",
+    "project": "VertexBPMN",
+    "source": "https://github.com/VertexBPMN/VertexBPMN",
+    "revision": "33225ee8ba0b699a7a4642e4043e19ac69f5b4ab",
+    "prompt": "Locate the timer-start dispatcher and explain how it selects due subscriptions, resolves the runtime, dispatches timers and handles concurrent execution. Work read-only. Report exact relative paths, symbol names and relevant line ranges, with a concise explanation based on this checkout. If CodeGraph is available, use it for navigation and verify source; otherwise use normal repository search. Do not edit/build/install or access the web."
+  },
+  {
+    "id": "V04",
+    "project": "VertexBPMN",
+    "source": "https://github.com/VertexBPMN/VertexBPMN",
+    "revision": "33225ee8ba0b699a7a4642e4043e19ac69f5b4ab",
+    "prompt": "Trace DMN evaluation: distinguish the source-XML graph path from legacy in-memory rule matching, identify the hit-policy selection and explain the FIRST policy's early termination. Work read-only. Report exact relative paths, symbol names and relevant line ranges, with a concise explanation based on this checkout. If CodeGraph is available, use it for navigation and verify source; otherwise use normal repository search. Do not edit/build/install or access the web."
+  },
+  {
+    "id": "V05",
+    "project": "VertexBPMN",
+    "source": "https://github.com/VertexBPMN/VertexBPMN",
+    "revision": "33225ee8ba0b699a7a4642e4043e19ac69f5b4ab",
+    "prompt": "Locate the BPMN deployment graph validator. Explain how it determines scope, rejects invalid sequence-flow endpoints, and represents boundary or link events before reachability and gateway validation. Work read-only. Report exact relative paths, symbol names and relevant line ranges, with a concise explanation based on this checkout. If CodeGraph is available, use it for navigation and verify source; otherwise use normal repository search. Do not edit/build/install or access the web."
+  },
+  {
+    "id": "V06",
+    "project": "VertexBPMN",
+    "source": "https://github.com/VertexBPMN/VertexBPMN",
+    "revision": "33225ee8ba0b699a7a4642e4043e19ac69f5b4ab",
+    "prompt": "Locate SignalR tenant isolation. Explain its admin exception, tenant claim comparison, and the complete process-instance-ID authorization path. Work read-only. Report exact relative paths, symbol names and relevant line ranges, with a concise explanation based on this checkout. If CodeGraph is available, use it for navigation and verify source; otherwise use normal repository search. Do not edit/build/install or access the web."
+  },
+  {
+    "id": "R01",
+    "project": "Rust",
+    "source": "https://github.com/yovannyr/DrDJPro",
+    "revision": "29e3a42ed4b6aec6674f4c29db6774a223414f87",
+    "prompt": "Find the equal-power crossfade state and explain the outgoing and incoming gain functions, zero-length behavior, completion and sample-position clamping. Work read-only. Report exact relative paths, symbol names and relevant line ranges, with a concise explanation based on this checkout. If CodeGraph is available, use it for navigation and verify source; otherwise use normal repository search. Do not edit/build/install or access the web."
+  },
+  {
+    "id": "R02",
+    "project": "Rust",
+    "source": "https://github.com/yovannyr/DrDJPro",
+    "revision": "29e3a42ed4b6aec6674f4c29db6774a223414f87",
+    "prompt": "Find the catalog track pair-comparison function. Trace how available BPM, key, energy and genre inputs are validated and converted into component scores; explain how missing components are represented. Work read-only. Report exact relative paths, symbol names and relevant line ranges, with a concise explanation based on this checkout. If CodeGraph is available, use it for navigation and verify source; otherwise use normal repository search. Do not edit/build/install or access the web."
+  },
+  {
+    "id": "R03",
+    "project": "Rust",
+    "source": "https://github.com/yovannyr/DrDJPro",
+    "revision": "29e3a42ed4b6aec6674f4c29db6774a223414f87",
+    "prompt": "Trace the Camelot harmonic relationship calculation and the mapping into the UI mix-strategy view. Identify the calculation of wheel distance, rating and directed semitone interval. Work read-only. Report exact relative paths, symbol names and relevant line ranges, with a concise explanation based on this checkout. If CodeGraph is available, use it for navigation and verify source; otherwise use normal repository search. Do not edit/build/install or access the web."
+  },
+  {
+    "id": "R04",
+    "project": "Rust",
+    "source": "https://github.com/yovannyr/DrDJPro",
+    "revision": "29e3a42ed4b6aec6674f4c29db6774a223414f87",
+    "prompt": "Identify the beat-grid generation function. Explain the behavior when locked, how bars and beat timestamps are generated from tempo, and the sample-position assumption. Work read-only. Report exact relative paths, symbol names and relevant line ranges, with a concise explanation based on this checkout. If CodeGraph is available, use it for navigation and verify source; otherwise use normal repository search. Do not edit/build/install or access the web."
+  },
+  {
+    "id": "R05",
+    "project": "Rust",
+    "source": "https://github.com/yovannyr/DrDJPro",
+    "revision": "29e3a42ed4b6aec6674f4c29db6774a223414f87",
+    "prompt": "Trace playlist position-based reordering and entry-ID-based moves. Identify bounds checks, position renumbering and an existing test of entry-ID movement. Work read-only. Report exact relative paths, symbol names and relevant line ranges, with a concise explanation based on this checkout. If CodeGraph is available, use it for navigation and verify source; otherwise use normal repository search. Do not edit/build/install or access the web."
+  },
+  {
+    "id": "R06",
+    "project": "Rust",
+    "source": "https://github.com/yovannyr/DrDJPro",
+    "revision": "29e3a42ed4b6aec6674f4c29db6774a223414f87",
+    "prompt": "Locate release version comparison used by the update engine. Distinguish the production semantic-version path from the test-only helpers and identify a release comparison test. Work read-only. Report exact relative paths, symbol names and relevant line ranges, with a concise explanation based on this checkout. If CodeGraph is available, use it for navigation and verify source; otherwise use normal repository search. Do not edit/build/install or access the web."
+  }
+]

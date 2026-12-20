@@ -62,3 +62,28 @@ snapshot. It rejects altered observed metrics. The input-token reduction
 target uses **total reported input**, not separately measured exploration
 tokens; it is not a quota estimate. Trace consistency does not prove that the
 model, index, timestamps, or grading are authentic; review their provenance.
+
+## Pinned representative projects (2026-12-21)
+
+The earlier missing Rust repository was located under its actual name,
+[DrDJPro](https://github.com/yovannyr/DrDJPro), and its Cargo manifest confirms Rust.
+The source-reviewed catalog `RepresentativeTasks.json` contains six concrete
+VertexBPMN tasks at 33225ee8ba0b699a7a4642e4043e19ac69f5b4ab and six
+DrDJPro tasks at 29e3a42ed4b6aec6674f4c29db6774a223414f87. The independent
+answer key is kept private to prevent benchmark leakage.
+
+After indexing the exact reviewed checkouts, create a private bindings JSON
+with keys VertexBPMN and Rust, each containing repo (absolute local checkout),
+repository_id, snapshot_id (actual published UUIDs), and index_seconds
+(actual measured duration). Verify snapshot freshness and identity on the host.
+
+```sh
+python3 scripts/prepare_benchmark.py --bindings private-bindings.json --output private-tasks.json
+python3 scripts/run_benchmark.py --tasks private-tasks.json --output private-results --model YOUR_MODEL --settings-id REVIEWED_CONFIG --max-runs 24
+python3 scripts/verify_acceptance.py benchmark private-results graded.jsonl
+```
+
+Preparation validates clean pinned checkouts and distinct repository IDs;
+it does not launch a compiler or prove that the provided snapshot is authentic.
+The benchmark itself still requires an authorized working Codex installation,
+actual graph snapshots, runtime metrics and independent grading.

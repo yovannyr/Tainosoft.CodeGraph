@@ -57,3 +57,15 @@ Final code verification: [CI 50691403278](https://github.com/yovannyr/Tainossoft
 - SPEC-02: added artifact identity pins (analyzer, SHA-256 and Git commit), expectation hash, and independent expected cross-namespace definition/reference group. No actual scip-dotnet binary artifact located in upstream releases/workflow outputs; external generator remains unverified.
 - SPEC-03: Codex CLI still failed initialization with read-only filesystem even with documented separate writable SQLite and log directories. Empty writable profile is unauthenticated. No credentials copied. Added offline validation of a real Codex JSONL trace requiring an unauthorized index_status response and a successful nonempty find_symbols response from an allowed snapshot; artificial unit traces are only verifier tests.
 - SPEC-07: runner now records task/prompt/revision/snapshot manifest, trace hashes and fresh-session identities; strict offline validation enforces 10–20 paired tasks over both projects, actual trace metrics, tool usage and separate grading. No live agent measurements or real savings are claimed.
+
+### Representative project discovery — 2026-12-21
+The Rust repository is available at https://github.com/yovannyr/DrDJPro
+(pinned 29e3a42ed4b6aec6674f4c29db6774a223414f87). Its Cargo manifest confirms
+a Rust/Slint workspace. Source-reviewed representative catalog now contains
+six VertexBPMN and six DrDJPro read-only tasks at pinned revisions. Ground
+truth was independently read from the pinned source, kept private; preparation
+script checks clean revisions and binds real graph snapshot IDs and measured
+index costs. Ten Python tests passed locally. This resolves the repository
+discovery/task-definition blocker, not live measurement. The last full code
+CI 50692069473 passed all 5 jobs. Actual scip-dotnet binary artifact, Codex
+runtime and paired measurements remain outstanding.
