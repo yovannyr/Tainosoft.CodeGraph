@@ -53,7 +53,10 @@ public static class ScipImporter
             ct.ThrowIfCancellationRequested();
             var parts = doc.RelativePath.Split('/');
             if (parts.Any(Exclude.Contains)) continue;
-            if (!doc.RelativePath.EndsWith(".cs", StringComparison.OrdinalIgnoreCase)) continue;
+            var rust=doc.RelativePath.EndsWith(".rs",StringComparison.OrdinalIgnoreCase);
+            if (!rust && !doc.RelativePath.EndsWith(".cs", StringComparison.OrdinalIgnoreCase)) continue;
+            if(rust && doc.PositionEncoding==PositionEncoding.UnspecifiedPositionEncoding)
+                throw new InvalidDataException("Rust SCIP must explicitly identify position encoding.");
             if (allowedPaths is not null && !allowedPaths.Contains(doc.RelativePath)) continue;
             var full = SafeSourcePath(repository.Root, doc.RelativePath);
             if (!paths.Add(doc.RelativePath)) throw new InvalidDataException("Duplicate document.");
@@ -77,7 +80,7 @@ public static class ScipImporter
                 occurrences.Add(new(key, doc.RelativePath, NormalizeRange(DecodeRange(occ), lines, encoding), occ.SymbolRoles));
             }
         }
-        if (docs.Count == 0) throw new InvalidDataException("No C# documents indexed.");
+        if (docs.Count == 0) throw new InvalidDataException("No supported C# or Rust documents indexed.");
         // This fingerprint represents imported documents, not Git/configuration freshness (SPEC-04).
         var fingerprint = Hash(Encoding.UTF8.GetBytes(string.Join("\n", docs.OrderBy(d => d.Path, StringComparer.Ordinal).Select(d => d.Path + "\0" + d.Sha256))));
         return new(Guid.NewGuid(), repository.Id, fingerprint,
