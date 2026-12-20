@@ -3,5 +3,12 @@
 version = 4
 
 [[package]]
+name = "codegraph-consumer"
+version = "0.1.0"
+dependencies = [
+ "codegraph-fixture",
+]
+
+[[package]]
 name = "codegraph-fixture"
 version = "0.1.0"

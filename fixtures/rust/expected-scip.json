@@ -71,6 +71,16 @@
           "endColumn": 27
         },
         "definition": false
+      },
+      {
+        "path": "consumer/src/lib.rs",
+        "range": {
+          "startLine": 0,
+          "startColumn": 44,
+          "endLine": 0,
+          "endColumn": 47
+        },
+        "definition": false
       }
     ]
   }

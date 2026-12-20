@@ -17,6 +17,7 @@ jobs:
       - run: dotnet build Tainosoft.CodeGraph.slnx --no-restore
       - run: dotnet test Tainosoft.CodeGraph.slnx --no-build
       - run: dotnet test fixtures/dotnet/Fixture.slnx
+      - run: python -m unittest discover -s scripts
   postgres:
     runs-on: ubuntu-latest
     services:
@@ -41,3 +42,36 @@ jobs:
         with:
           dotnet-version: '11.0.x'
       - run: dotnet test Tainosoft.CodeGraph.slnx
+  rust-scip:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      CARGO_NET_OFFLINE: 'true'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '11.0.x'
+      - name: Acquire official Rust components
+        run: |
+          rustup component add --toolchain stable rust-analyzer rust-src
+          rustup run stable rustc --version
+          rustup run stable rust-analyzer --version
+      - name: Compile and index only the checked-in dependency-free fixture
+        shell: bash
+        run: |
+          set -euo pipefail
+          fixture="$RUNNER_TEMP/tcg-rust-workspace"
+          mkdir -p "$fixture"
+          git archive HEAD:fixtures/rust | tar -x -C "$fixture"
+          (
+            cd "$fixture"
+            git init -q
+            git add .
+            git -c user.name=CodeGraph -c user.email=fixture@example.invalid -c commit.gpgsign=false commit -qm fixture
+            rustup run stable cargo test --workspace --locked --all-features
+            rustup run stable rust-analyzer scip .
+          )
+          dotnet run --project src/CodeGraph.Cli -- verify-artifact --path "$fixture" --scip "$fixture/index.scip" --expect "$fixture/expected-scip.json"
