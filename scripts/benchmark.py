@@ -2,25 +2,31 @@
 """Pair observed benchmark runs; never estimate missing token values."""
 import argparse
 import json
-from statistics import mean
+import math
 
 def report(rows):
     pairs = {}
     for row in rows:
+        for field in ("task", "model", "settings", "revision"):
+            if not isinstance(row.get(field), str) or not row[field].strip():
+                raise ValueError("Invalid pairing field: " + field)
+        if type(row.get("repetition")) is not int or row["repetition"] < 1:
+            raise ValueError("Repetition must be a positive integer")
         key = tuple(row[k] for k in ("task", "repetition", "model", "settings", "revision"))
         arm = row["arm"]
         if arm not in ("baseline", "graph") or arm in pairs.setdefault(key, {}):
             raise ValueError("Invalid or duplicate arm")
         for field in ("input_tokens", "output_tokens", "tool_calls", "elapsed_seconds", "index_seconds"):
             value = row.get(field)
-            if value is not None and (isinstance(value, bool) or not isinstance(value, (int, float)) or value < 0):
+            if value is not None and (isinstance(value, bool) or not isinstance(value, (int, float)) or value < 0 or not math.isfinite(value)
+                                      or field in ("input_tokens", "output_tokens", "tool_calls") and type(value) is not int):
                 raise ValueError("Invalid metric: " + field)
         if not isinstance(row["correct"], bool) or not isinstance(row["tests_passed"], bool):
             raise ValueError("Correctness and test results must be boolean")
         pairs[key][arm] = row
     if not pairs or any(len(pair) != 2 for pair in pairs.values()):
         raise ValueError("Every task/repetition/configuration requires both arms")
-    out = {"pairs": len(pairs), "metrics": {}, "correctness": {}, "quota_savings": None}
+    out = {"pairs": len(pairs), "metrics": {}, "correctness": {}, "quota_savings": None, "paired_success": {}, "correctness_regression_pairs": 0}
     for metric in ("input_tokens", "output_tokens", "tool_calls", "elapsed_seconds", "index_seconds"):
         available = [p for p in pairs.values() if all(p[a].get(metric) is not None for a in ("baseline", "graph"))]
         b = sum(p["baseline"][metric] for p in available)
@@ -30,6 +36,11 @@ def report(rows):
     for arm in ("baseline", "graph"):
         out["correctness"][arm] = {"correct": sum(p[arm]["correct"] for p in pairs.values()),
                                    "tests_passed": sum(p[arm]["tests_passed"] for p in pairs.values())}
+    for arm in ("baseline", "graph"):
+        out["paired_success"][arm] = sum(p[arm]["correct"] and p[arm]["tests_passed"] for p in pairs.values())
+    out["correctness_regression_pairs"] = sum(
+        p["baseline"]["correct"] and p["baseline"]["tests_passed"] and
+        not (p["graph"]["correct"] and p["graph"]["tests_passed"]) for p in pairs.values())
     return out
 
 if __name__ == "__main__":
