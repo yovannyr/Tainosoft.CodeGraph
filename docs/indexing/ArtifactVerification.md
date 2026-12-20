@@ -24,3 +24,12 @@ The fixture checks the two Calculator.Add overloads, including a reference
 after an emoji. This tests exact declared facts only, not completeness.
 No external compatibility acceptance is claimed until a real tool-generated
 artifact passes independent verification.
+
+Rust fixture expectations: `fixtures/rust/expected-scip.json` require
+the trait, struct and feature-gated call to resolve exactly. Generate from
+the same reviewed Cargo configuration with feature `extra` enabled and
+record its lockfile and tool version. The current upstream Rust indexer
+explicitly uses UTF-8 positions (see its
+[SCIP implementation](https://github.com/rust-lang/rust-analyzer/blob/master/crates/rust-analyzer/src/cli/scip.rs));
+the importer converts those positions to UTF-16 before comparison.
+These are expected facts, not a confirmed rust-analyzer test run.

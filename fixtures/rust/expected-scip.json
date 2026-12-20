@@ -1,0 +1,77 @@
+[
+  {
+    "name": "Add trait",
+    "occurrences": [
+      {
+        "path": "src/calc.rs",
+        "range": {
+          "startLine": 0,
+          "startColumn": 10,
+          "endLine": 0,
+          "endColumn": 13
+        },
+        "definition": true
+      },
+      {
+        "path": "src/calc.rs",
+        "range": {
+          "startLine": 2,
+          "startColumn": 5,
+          "endLine": 2,
+          "endColumn": 8
+        },
+        "definition": false
+      }
+    ]
+  },
+  {
+    "name": "Calculator struct",
+    "occurrences": [
+      {
+        "path": "src/calc.rs",
+        "range": {
+          "startLine": 1,
+          "startColumn": 11,
+          "endLine": 1,
+          "endColumn": 21
+        },
+        "definition": true
+      },
+      {
+        "path": "src/calc.rs",
+        "range": {
+          "startLine": 2,
+          "startColumn": 13,
+          "endLine": 2,
+          "endColumn": 23
+        },
+        "definition": false
+      }
+    ]
+  },
+  {
+    "name": "run function",
+    "occurrences": [
+      {
+        "path": "src/lib.rs",
+        "range": {
+          "startLine": 1,
+          "startColumn": 7,
+          "endLine": 1,
+          "endColumn": 10
+        },
+        "definition": true
+      },
+      {
+        "path": "src/lib.rs",
+        "range": {
+          "startLine": 6,
+          "startColumn": 24,
+          "endLine": 6,
+          "endColumn": 27
+        },
+        "definition": false
+      }
+    ]
+  }
+]
