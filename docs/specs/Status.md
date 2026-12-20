@@ -24,11 +24,11 @@ Owner explicitly approved parallel development while SPEC-02 external compatibil
 
 ## SPEC-04 Refresh — implemented, acceptance pending
 - Git worktree manifest includes tracked source/config SHA-256, HEAD and per-root identity. Freshness diff detects additions, modifications and deletions. Compare-and-swap guards concurrent publication; failed imports preserve last good snapshot.
-- Full semantic artifact regeneration and full database snapshot publication remain required; row-level incremental storage and dependent invalidation verification remain open. No automatic compiler launch.
+- Real Git-worktree test added for tracked changes, rename, config and untracked exclusions; new CI pending. Full semantic artifact regeneration and full database snapshot publication remain required; row-level incremental storage and dependent invalidation verification remain open. No automatic compiler launch.
 
 ## SPEC-05 Impact — partial implementation
 - Added five read-only MCP tools: get_implementations, get_callers, get_callees, analyze_impact and find_related_tests. Depth 1–3, max 20 hops, cycle detection and reason paths. Candidate tests are heuristic path matches, not coverage.
-- CALLS traversal only accepts explicit CALLS edges. Production Roslyn enrichment still needs implementation and validation, so empty call results are partial.
+- CALLS traversal only accepts explicit CALLS edges. Opt-in Roslyn enrichment API and manifest-based CLI integration added: static invocation binding, exact source-range/hash matching, explicit compilation references and conditional symbols, project dependency order, manifest/reference hash identity. Compiler-derived overload fixture extended. New CI must verify the integration; actual user project configuration and coverage remain unverified. Empty call results are partial.
 
 ## SPEC-06 Rust — partial implementation
 - Import .rs with explicit position encoding, preserve SCIP implementation relationships, add Cargo feature fixture and unit test for Unicode and trait relationship. Missing encoding fails closed.
@@ -40,11 +40,11 @@ Owner explicitly approved parallel development while SPEC-02 external compatibil
 ## SPEC-08 Central server — preview, acceptance pending
 - ASP.NET Core .NET 11 with SDK Streamable HTTP in stateless mode, bearer auth, loopback only, request/rate limits, REST queries and same repo allowlist. One principal per process; no multi-tenant identity provider. Linux/proxy and backup instructions provided. Authentication unit test passes; real HTTP integration, cross-repository transport and restore not yet verified. No public deployment.
 
-Combined local build: 0 warnings, 0 errors; 19 tests passed, 1 PostgreSQL test skipped locally; 2 Python tests passed. CI for these changes pending. Owner explicitly authorized sequential development of all remaining specs with no further routine confirmations.
+Combined local build: 0 warnings, 0 errors; 19 tests passed, 1 PostgreSQL test skipped locally; 2 Python tests passed. CI 50684487027 succeeded (Linux, Windows, macOS and PostgreSQL). Owner explicitly authorized sequential development of all remaining specs with no further routine confirmations.
 
 ## Next steps
 1. Verify new CI, including PostgreSQL and all operating systems.
 2. Complete open external-tool and Codex acceptance gates; do not mark specs accepted without evidence.
-3. Implement and verify remaining incremental storage, Roslyn enrichment, external Rust compatibility, actual benchmark, HTTP integration and restore.
+3. Verify new manifest-based Roslyn integration and worktree tests; complete incremental storage, external Rust compatibility, actual benchmark, HTTP integration and restore.
 
 Public repository: https://github.com/yovannyr/Tainossoft.CodeGraph .
