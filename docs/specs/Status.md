@@ -11,7 +11,7 @@ Implemented binary protobuf import with metadata/root validation, path/symlink c
 - Real three-project fixture builds; 2 fixture tests passed / 0 failed.
 - Actual scip-dotnet tool acquisition was blocked by the security review after unexpected cloud metadata access; no external tool execution or alternative bypass attempted. Need a fresh compiler-generated SCIP artifact from a reviewed, trusted toolchain. Added offline verify-artifact CLI, fixture expectations for exact overload definitions and references, including Unicode; verifier tests cover mismatched and duplicate keys. Actual external tool acceptance remains open. See docs/indexing/ArtifactVerification.md.
 - Current fingerprint covers source bytes at import, not Git or build config or proof that index and source match. Ranges normalize to UTF-16 and reject out-of-bounds positions or offsets splitting Unicode scalars.
-- Security and correctness improvements remaining: CLI tracked-file allowlist and freshness manifest are implemented. Bounded artifact/source reads, semantic fact counts and composite index-key constraints added; 14 focused importer/verifier tests passed locally after hardening; final full CI pending. Exact external toolchain compatibility remains open.
+- Security and correctness improvements remaining: CLI tracked-file allowlist and freshness manifest are implemented. Bounded artifact/source reads, semantic fact counts and composite index-key constraints added; 14 focused importer/verifier tests passed locally after hardening; full CI 50691403278 succeeded on all 5 jobs (27 database-job tests, 0 failed, 0 skipped). Exact external toolchain compatibility remains open.
 
 ## SPEC-03 MCP Server — implemented, acceptance pending
 Owner explicitly approved parallel development while SPEC-02 external compatibility is open.
@@ -50,3 +50,5 @@ Combined local build: 0 warnings, 0 errors; 19 tests passed, 1 PostgreSQL test s
 Public repository: https://github.com/yovannyr/Tainossoft.CodeGraph .
 
 Open external acceptance issues: [SPEC-02 external SCIP](https://github.com/yovannyr/Tainossoft.CodeGraph/issues/1), [SPEC-03 Codex](https://github.com/yovannyr/Tainossoft.CodeGraph/issues/2), [SPEC-07 representative benchmark](https://github.com/yovannyr/Tainossoft.CodeGraph/issues/3).
+
+Final code verification: [CI 50691403278](https://github.com/yovannyr/Tainossoft.CodeGraph/actions/runs/50691403278), all five jobs passed, including 27 .NET/PostgreSQL tests, six Python tests per OS, two Rust crate tests, five exact real Rust SCIP groups, and restore digest equality for eight PostgreSQL tables. Tested code commit 586eb5ca89afbd17fd25d0e1bc40ac16ab694aae. External acceptance issues remain open; no production deployment or real token savings are claimed.
