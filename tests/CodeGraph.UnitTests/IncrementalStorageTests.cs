@@ -33,6 +33,8 @@ public sealed class IncrementalStorageTests
             var status=(await store.StatusAsync(repo.Id,ct))!;
             Assert.True(status.ReusedFacts>0);Assert.True(status.WrittenFacts>0);
             Assert.Equal(6,status.ReusedFacts+status.WrittenFacts);
+            Assert.Equal(new[]{"A"},await store.DefinitionKeysInPathsAsync(repo.Id,latest.Id,["A.cs","Deleted.cs"],20,ct));
+            Assert.Empty(await store.DefinitionKeysInPathsAsync(Guid.NewGuid(),latest.Id,["A.cs"],20,ct));
             Assert.Single(await store.FindOccurrencesAtAsync(repo.Id,latest.Id,"A",null,20,ct));
             Assert.Equal("Caller.cs",Assert.Single(await store.FindOccurrencesAtAsync(repo.Id,latest.Id,"B",null,20,ct)).Path);
             Assert.Empty(await store.RelationshipsAtAsync(repo.Id,latest.Id,"A",true,["CALLS"],20,ct));

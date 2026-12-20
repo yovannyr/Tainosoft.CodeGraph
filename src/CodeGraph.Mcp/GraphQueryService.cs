@@ -9,6 +9,7 @@ namespace CodeGraph.Mcp;
 public sealed record QueryResult<T>(string Status, Guid? RepositoryId, Guid? SnapshotId, T? Results, bool Truncated, IReadOnlyList<string> Warnings);
 public sealed record RepoItem(Guid Id, SnapshotStatus? Current);
 public sealed record ContextItem(string Path, SourceRange Range, string SourceSha256, int StartLine, string? Text, string Status);
+public sealed record TestCandidate(string Path,string SymbolKey,IReadOnlyList<RelationshipFact> Reason,string Evidence);
 public sealed record ContextResult(IReadOnlyList<ContextItem> Excerpts, int MaxCharacters);
 
 public sealed class GraphQueryService(ICodeGraphStore store, RepositoryAllowlist allowlist)
@@ -93,12 +94,71 @@ public sealed class GraphQueryService(ICodeGraphStore store, RepositoryAllowlist
         return new("partial",repo,state.SnapshotId,hops,truncated,
             ["Only explicit imported relationship edges are traversed. Ordinary references are not calls; absence of CALLS is not proof of no callers. Dynamic dispatch and runtime coverage are not established."]);
     }
-    public async Task<QueryResult<IReadOnlyList<string>>> RelatedTests(Guid repo,string key,int limit,Guid? snapshot,CancellationToken ct)
+    private static bool ValidRelativePath(string path)=>!string.IsNullOrWhiteSpace(path)&&path.Length<=1024
+        &&!Path.IsPathRooted(path)&&!path.Contains('\\')&&!path.Contains(':')&&path.Split('/').All(p=>p is not ("" or "." or ".."));
+    private async Task<(string[] Keys,bool Truncated)> Seeds(Guid repo,Guid snapshot,string? key,string[]? keys,string[]? paths,CancellationToken ct)
     {
-        var result=await Occurrences(repo,key,false,limit,snapshot,ct);
-        if(result.Results is null)return new(result.Status,repo,result.SnapshotId,null,result.Truncated,result.Warnings);
-        var paths=result.Results.Select(x=>x.Path).Distinct().Where(p=>p.Split('/').Any(s=>s.Contains("test",StringComparison.OrdinalIgnoreCase))).ToArray();
-        return new("partial",repo,result.SnapshotId,paths,result.Truncated,["Candidate paths by naming heuristic and direct reference only; not verified runtime coverage."]);
+        var roots=new HashSet<string>(StringComparer.Ordinal);
+        if(key is not null)roots.Add(key);
+        if(keys is not null)roots.UnionWith(keys);
+        bool truncated=false;
+        if(paths is {Length:>0})
+        {
+            var found=await store.DefinitionKeysInPathsAsync(repo,snapshot,paths,21,ct);
+            truncated=found.Count>20;
+            roots.UnionWith(found.Take(20));
+        }
+        truncated|=roots.Count>20;
+        return(roots.Order(StringComparer.Ordinal).Take(20).ToArray(),truncated);
+    }
+    private static bool ValidSeeds(string? key,string[]? keys,string[]? paths)=>
+        (key is null||ValidKey(key))&&(keys is null||keys.Length<=20&&keys.All(ValidKey))&&
+        (paths is null||paths.Length<=20&&paths.All(ValidRelativePath))&&
+        (key is not null||keys is {Length:>0}||paths is {Length:>0});
+    public async Task<QueryResult<IReadOnlyList<ImpactHop>>> Impact(Guid repo,string? key,string[]? keys,string[]? paths,int depth,int limit,Guid? snapshot,CancellationToken ct)
+    {
+        if(!allowlist.Contains(repo))return Fail<IReadOnlyList<ImpactHop>>("unauthorized",repo,"Repository is not in this server's allowlist.");
+        if(!ValidSeeds(key,keys,paths))return Fail<IReadOnlyList<ImpactHop>>("invalid_input",repo,"Supply symbol keys and/or safe snapshot-relative paths (maximum 20 each).");
+        var state=await Resolve(repo,snapshot,ct);
+        if(state is null)return Fail<IReadOnlyList<ImpactHop>>("missing_index",repo,"No matching published snapshot.");
+        var (roots,truncated)=await Seeds(repo,state.SnapshotId,key,keys,paths,ct);
+        limit=Limit(limit);
+        var hits=new Dictionary<string,ImpactHop>(StringComparer.Ordinal);
+        foreach(var root in roots)
+        {
+            // Path-driven analyses include the changed definitions themselves.
+            if(paths is {Length:>0})hits.TryAdd(root,new(root,0,[]));
+            var (hops,cut)=await BoundedTraversal.Walk(root,Math.Clamp(depth,1,3),limit,
+                (k,n)=>store.RelationshipsAtAsync(repo,state.SnapshotId,k,true,["CALLS","IMPLEMENTS","OVERRIDES","RELATED_REFERENCE"],n,ct),true,ct);
+            truncated|=cut;
+            foreach(var hop in hops)
+                if(!hits.TryGetValue(hop.SymbolKey,out var old)||hop.Depth<old.Depth)hits[hop.SymbolKey]=hop;
+        }
+        truncated|=hits.Count>limit;
+        return new("partial",repo,state.SnapshotId,hits.Values.OrderBy(x=>x.Depth).ThenBy(x=>x.SymbolKey,StringComparer.Ordinal).Take(limit).ToArray(),truncated,
+            ["Bounded static edge evidence; paths refer to this immutable snapshot. Deleted/unindexed paths and dynamic dispatch may require normal source analysis."]);
+    }
+    public async Task<QueryResult<IReadOnlyList<TestCandidate>>> RelatedTests(Guid repo,string? key,string[]? keys,string[]? paths,int limit,Guid? snapshot,CancellationToken ct)
+    {
+        if(!allowlist.Contains(repo))return Fail<IReadOnlyList<TestCandidate>>("unauthorized",repo,"Repository is not in this server's allowlist.");
+        if(!ValidSeeds(key,keys,paths))return Fail<IReadOnlyList<TestCandidate>>("invalid_input",repo,"Supply symbol keys and/or safe snapshot-relative paths.");
+        var state=await Resolve(repo,snapshot,ct);
+        if(state is null)return Fail<IReadOnlyList<TestCandidate>>("missing_index",repo,"No matching published snapshot.");
+        var (roots,truncated)=await Seeds(repo,state.SnapshotId,key,keys,paths,ct);
+        var impacted=await Impact(repo,key,keys,paths,2,20,state.SnapshotId,ct);
+        truncated|=impacted.Truncated;
+        var candidates=roots.Select(r=>new ImpactHop(r,0,[])).Concat(impacted.Results??[]).DistinctBy(x=>x.SymbolKey).Take(20);
+        limit=Limit(limit);
+        var results=new Dictionary<string,TestCandidate>(StringComparer.Ordinal);
+        foreach(var candidate in candidates)
+        {
+            var refs=await store.FindOccurrencesAtAsync(repo,state.SnapshotId,candidate.SymbolKey,false,21,ct);
+            truncated|=refs.Count>20;
+            foreach(var row in refs.Take(20).Where(o=>o.Path.Split('/').Any(s=>s.Contains("test",StringComparison.OrdinalIgnoreCase))))
+                results.TryAdd(row.Path,new(row.Path,candidate.SymbolKey,candidate.Reason,"Static reference and test-path naming heuristic"));
+        }
+        truncated|=results.Count>limit;
+        return new("partial",repo,state.SnapshotId,results.Values.OrderBy(r=>r.Path,StringComparer.Ordinal).Take(limit).ToArray(),truncated,["Candidate test paths with static reason edges; not runtime coverage."]);
     }
     private static string Clip(string text,int limit) => text.Length<=limit ? text :
         text[..(char.IsHighSurrogate(text[limit-1]) ? limit-1 : limit)];

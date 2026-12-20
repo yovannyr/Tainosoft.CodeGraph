@@ -177,6 +177,19 @@ public sealed class PostgresGraphStore(NpgsqlDataSource dataSource) : ICodeGraph
         while(await r.ReadAsync(ct)) result.Add(new(r.GetString(0),new(r.GetInt32(1),r.GetInt32(2),r.GetInt32(3),r.GetInt32(4)),r.GetInt32(5),r.GetString(6),r.GetString(7)));
         return result;
     }
+    public async Task<IReadOnlyList<string>> DefinitionKeysInPathsAsync(Guid repo,Guid snapshot,string[] paths,int limit,CancellationToken ct)
+    {
+        await using var c=await dataSource.OpenConnectionAsync(ct);
+        await using var cmd=Command(c,"""
+            SELECT DISTINCT o.symbol_key FROM occurrence o JOIN snapshot s ON s.id=o.snapshot_id
+            WHERE s.repo_id=$1 AND s.id=$2 AND o.path=ANY($3) AND (o.roles&1)=1
+            ORDER BY o.symbol_key LIMIT $4
+            """,null,repo,snapshot,paths,Math.Clamp(limit,1,100));
+        await using var reader=await cmd.ExecuteReaderAsync(ct);
+        var keys=new List<string>();
+        while(await reader.ReadAsync(ct))keys.Add(reader.GetString(0));
+        return keys;
+    }
     public async Task<IReadOnlyList<RelationshipFact>> RelationshipsAtAsync(Guid repo,Guid snapshot,string key,bool reverse,string[] kinds,int limit,CancellationToken ct)
     {
         await using var c=await dataSource.OpenConnectionAsync(ct);

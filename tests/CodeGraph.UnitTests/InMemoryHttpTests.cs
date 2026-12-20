@@ -82,6 +82,7 @@ public sealed class InMemoryHttpTests
         public Task PublishAsync(GraphSnapshot s,CancellationToken ct)=>throw new NotSupportedException();
         public Task PublishIfCurrentAsync(GraphSnapshot s,Guid? expected,CancellationToken ct)=>throw new NotSupportedException();
         public Task<WorktreeManifest?> ManifestAsync(Guid repo,Guid snapshot,CancellationToken ct)=>throw new NotSupportedException();
+        public Task<IReadOnlyList<string>> DefinitionKeysInPathsAsync(Guid repo,Guid snapshot,string[] paths,int limit,CancellationToken ct)=>throw new NotSupportedException();
         public Task<IReadOnlyList<RelationshipFact>> RelationshipsAtAsync(Guid repo,Guid snapshot,string key,bool reverse,string[] kinds,int limit,CancellationToken ct)=>throw new NotSupportedException();
         public Task<IReadOnlyList<SymbolHit>> FindSymbolsAtAsync(Guid repo,Guid snapshot,string query,int limit,CancellationToken ct)=>throw new NotSupportedException();
         public Task<IReadOnlyList<OccurrenceHit>> FindOccurrencesAtAsync(Guid repo,Guid snapshot,string key,bool? definitions,int limit,CancellationToken ct)=>throw new NotSupportedException();

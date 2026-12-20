@@ -10,6 +10,7 @@ public interface ICodeGraphStore
     Task<WorktreeManifest?> ManifestAsync(Guid repositoryId, Guid snapshotId, CancellationToken ct);
     Task<SnapshotStatus?> StatusAsync(Guid repositoryId, CancellationToken ct);
     Task<SnapshotStatus?> SnapshotAsync(Guid repositoryId, Guid snapshotId, CancellationToken ct);
+    Task<IReadOnlyList<string>> DefinitionKeysInPathsAsync(Guid repositoryId,Guid snapshotId,string[] paths,int limit,CancellationToken ct);
     Task<IReadOnlyList<RelationshipFact>> RelationshipsAtAsync(Guid repositoryId, Guid snapshotId, string key, bool reverse, string[] kinds, int limit, CancellationToken ct);
     Task<IReadOnlyList<SymbolHit>> FindSymbolsAtAsync(Guid repositoryId, Guid snapshotId, string query, int limit, CancellationToken ct);
     Task<IReadOnlyList<OccurrenceHit>> FindOccurrencesAtAsync(Guid repositoryId, Guid snapshotId, string key, bool? definitionsOnly, int limit, CancellationToken ct);
