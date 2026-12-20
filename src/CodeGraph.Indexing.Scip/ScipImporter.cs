@@ -89,6 +89,7 @@ public static class ScipImporter
             var encoding = doc.PositionEncoding == PositionEncoding.UnspecifiedPositionEncoding
                 ? PositionEncoding.Utf16CodeUnitOffsetFromLineStart : doc.PositionEncoding;
             var lines = sourceText.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
+            if(Encoding.UTF8.GetByteCount(doc.Language)>128||doc.Language.Contains('\0'))throw new InvalidDataException("Invalid document language metadata.");
             docs.Add(new(doc.RelativePath, doc.Language, Hash(source), source.LongLength, PositionEncoding.Utf16CodeUnitOffsetFromLineStart.ToString()));
             foreach (var sym in doc.Symbols) AddSymbol(sym, doc.RelativePath);
             foreach (var occ in doc.Occurrences)
@@ -104,15 +105,18 @@ public static class ScipImporter
         if (docs.Count == 0) throw new InvalidDataException("No supported C# or Rust documents indexed.");
         // This fingerprint represents imported documents, not Git/configuration freshness (SPEC-04).
         var fingerprint = Hash(Encoding.UTF8.GetBytes(string.Join("\n", docs.OrderBy(d => d.Path, StringComparer.Ordinal).Select(d => d.Path + "\0" + d.Sha256))));
+        var analyzer=$"{index.Metadata.ToolInfo?.Name} {index.Metadata.ToolInfo?.Version}".Trim();
+        if(Encoding.UTF8.GetByteCount(analyzer)>1024||analyzer.Contains('\0'))throw new InvalidDataException("Invalid analyzer metadata.");
         return new(Guid.NewGuid(), repository.Id, fingerprint,
-            $"{index.Metadata.ToolInfo?.Name} {index.Metadata.ToolInfo?.Version}".Trim(), Hash(bytes),
+            analyzer, Hash(bytes),
             docs, symbols.Values.ToArray(), occurrences.ToArray(), relationships.ToArray());
     }
     private static async Task<byte[]> ReadBoundedAsync(string path,int maximum,CancellationToken ct)
     {
         await using var stream=File.OpenRead(path);
-        if(stream.Length>maximum)throw new InvalidDataException("SCIP input exceeds byte limit.");
-        using var buffer=new MemoryStream((int)stream.Length);
+        var length=stream.Length;
+        if(length>maximum)throw new InvalidDataException("SCIP input exceeds byte limit.");
+        using var buffer=new MemoryStream((int)length);
         var chunk=new byte[8192];int count;
         while((count=await stream.ReadAsync(chunk,ct))>0)
         {
