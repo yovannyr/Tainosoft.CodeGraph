@@ -55,3 +55,8 @@ get_callers and get_callees to inspect explicit call evidence.
 The fixture uses independent compiler-derived SCIP, not external scip-dotnet.
 Full .NET project auto-discovery and external toolchain compatibility remain
 open. No external indexer is run by this preview.
+
+Compiler-proven method overrides and explicit/implicit interface implementations
+are also added as OVERRIDES and IMPLEMENTS where both declaration positions map
+to exact source-hash-verified SCIP keys. External declarations without source
+evidence remain unlinked.
