@@ -4,6 +4,7 @@
     <Project Path="src/CodeGraph.Cli/CodeGraph.Cli.csproj" />
     <Project Path="src/CodeGraph.Domain/CodeGraph.Domain.csproj" />
     <Project Path="src/CodeGraph.Indexing.Scip/CodeGraph.Indexing.Scip.csproj" />
+    <Project Path="src/CodeGraph.Mcp/CodeGraph.Mcp.csproj" />
     <Project Path="src/CodeGraph.Storage.Postgres/CodeGraph.Storage.Postgres.csproj" />
   </Folder>
   <Folder Name="/tests/">

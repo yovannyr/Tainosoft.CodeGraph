@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using CodeGraph.Domain;
 using CodeGraph.Storage.Postgres;
 using Npgsql;
@@ -28,8 +30,13 @@ public sealed class PostgresTests
             var repo=await store.RegisterAsync(root,ct);
             Assert.Equal(repo.Id,(await store.RegisterAsync(root,ct)).Id);
             var key="scip-dotnet nuget Fixture 1.0 A#M().";
+            var a=Encoding.UTF8.GetBytes("M\n");
+            var b=Encoding.UTF8.GetBytes("// call\nM\n");
+            await File.WriteAllBytesAsync(Path.Combine(root,"A.cs"),a);
+            await File.WriteAllBytesAsync(Path.Combine(root,"B.cs"),b);
+            string Hash(byte[] bytes)=>Convert.ToHexString(SHA256.HashData(bytes));
             var graph=new GraphSnapshot(Guid.NewGuid(),repo.Id,"abc","test","def",
-                [new("A.cs","csharp","hash",100,"Utf16CodeUnitOffsetFromLineStart"),new("B.cs","csharp","hash2",100,"Utf16CodeUnitOffsetFromLineStart")],
+                [new("A.cs","csharp",Hash(a),a.LongLength,"Utf16CodeUnitOffsetFromLineStart"),new("B.cs","csharp",Hash(b),b.LongLength,"Utf16CodeUnitOffsetFromLineStart")],
                 [new(key,"M","Method","int M()")],
                 [new(key,"A.cs",new(0,0,0,1),1),new(key,"B.cs",new(1,0,1,1),0)],[]);
             await store.PublishAsync(graph,ct);
@@ -43,6 +50,35 @@ public sealed class PostgresTests
             var invalid=graph with { Id=Guid.NewGuid(), Occurrences=[new(key,"missing.cs",new(0,0,0,1),0)] };
             await Assert.ThrowsAsync<PostgresException>(()=>store.PublishAsync(invalid,ct));
             Assert.Equal(graph.Id,(await store.StatusAsync(repo.Id,ct))!.SnapshotId);
+            Assert.NotNull(await store.SnapshotAsync(repo.Id,graph.Id,ct));
+            Assert.Null(await store.SnapshotAsync(Guid.NewGuid(),graph.Id,ct));
+            Assert.Single(await store.FindOccurrencesAtAsync(repo.Id,graph.Id,key,true,10,ct));
+            Assert.Single(await store.FindOccurrencesAtAsync(repo.Id,graph.Id,key,false,10,ct));
+            var newer=graph with { Id=Guid.NewGuid(), Occurrences=[graph.Occurrences[0]] };
+            await store.PublishAsync(newer,ct);
+            Assert.Equal(newer.Id,(await store.StatusAsync(repo.Id,ct))!.SnapshotId);
+            Assert.Equal(2,(await store.FindOccurrencesAtAsync(repo.Id,graph.Id,key,null,10,ct)).Count);
+            Assert.Single(await store.FindOccurrencesAsync(repo.Id,key,10,ct));
+            await using var mcp=await McpSession.Start(repo.Id,Environment.GetEnvironmentVariable("TCG_TEST_CONNECTION_STRING")!);
+            var result=await mcp.Request("tools/call",new{name="find_references",arguments=new {repositoryId=repo.Id,snapshotId=graph.Id,symbolKey=key}});
+            var structured=result.GetProperty("structuredContent");
+            Assert.Equal("ok",structured.GetProperty("status").GetString());
+            Assert.Equal(graph.Id,structured.GetProperty("snapshotId").GetGuid());
+            Assert.Single(structured.GetProperty("results").EnumerateArray());
+            var repositories=(await mcp.Request("tools/call",new{name="list_repositories",arguments=new{}})).GetProperty("structuredContent");
+            Assert.Single(repositories.GetProperty("results").EnumerateArray());
+            var statusTool=(await mcp.Request("tools/call",new{name="index_status",arguments=new{repositoryId=repo.Id}})).GetProperty("structuredContent");
+            Assert.Equal(newer.Id,statusTool.GetProperty("snapshotId").GetGuid());
+            var symbols=(await mcp.Request("tools/call",new{name="find_symbols",arguments=new{repositoryId=repo.Id,query="M"}})).GetProperty("structuredContent");
+            Assert.Equal(key,Assert.Single(symbols.GetProperty("results").EnumerateArray()).GetProperty("key").GetString());
+            var definition=(await mcp.Request("tools/call",new{name="get_definition",arguments=new{repositoryId=repo.Id,symbolKey=key}})).GetProperty("structuredContent");
+            Assert.Equal("A.cs",Assert.Single(definition.GetProperty("results").EnumerateArray()).GetProperty("path").GetString());
+            var context=(await mcp.Request("tools/call",new{name="get_code_context",arguments=new{repositoryId=repo.Id,symbolKey=key}})).GetProperty("structuredContent");
+            Assert.Equal("M\n",Assert.Single(context.GetProperty("results").GetProperty("excerpts").EnumerateArray()).GetProperty("text").GetString());
+            await File.AppendAllTextAsync(Path.Combine(root,"A.cs"),"changed");
+            var stale=(await mcp.Request("tools/call",new{name="get_code_context",arguments=new{repositoryId=repo.Id,symbolKey=key}})).GetProperty("structuredContent");
+            Assert.Equal("partial",stale.GetProperty("status").GetString());
+            Assert.Equal("stale",Assert.Single(stale.GetProperty("results").GetProperty("excerpts").EnumerateArray()).GetProperty("status").GetString());
         } finally { Directory.Delete(root,true); }
     }
 }

@@ -1,5 +1,5 @@
 # Tainosoft CodeGraph
-Local-first code intelligence for the Tainosoft Software Factory. **0.1 alpha / SPEC-01–02 in progress.** This implementation imports C# SCIP protobuf indexes into PostgreSQL and exposes a local CLI for repository registration, index publishing, symbols and references. No Google Cloud account or LLM API key required.
+Local-first code intelligence for the Tainosoft Software Factory. **0.2 alpha / SPEC-03 in progress; SPEC-02 external compatibility pending.** This implementation imports C# SCIP protobuf indexes into PostgreSQL and exposes a local CLI for repository registration, index publishing, symbols and references. No Google Cloud account or LLM API key required.
 
 ## Prerequisites
 - .NET 11 SDK (11.0.100 used in development).
@@ -25,7 +25,35 @@ dotnet run --project src/CodeGraph.Cli -- symbols --repo $repo --query Engine
 dotnet run --project src/CodeGraph.Cli -- references --repo $repo --symbol "REPLACE_WITH_SYMBOL_KEY"
 ```
 
-All commands return JSON except help and errors. A reference result with roles bit 1 is a definition, not a usage. Ranges are half-open, zero-based, normalized to UTF-16 columns with source bounds checks; older C# SCIP indexes without a position encoding are interpreted as UTF-16. The published snapshot is immutable; its fingerprint covers imported file contents at import time, **not proof** that the indexer indexed those exact versions. Generate the artifact immediately before importing, without changing source. Freshness/Git tracking is SPEC-04. This is a local CLI, not an MCP server yet.
+All commands return JSON except help and errors. A reference result with roles bit 1 is a definition, not a usage. Ranges are half-open, zero-based, normalized to UTF-16 columns with source bounds checks; older C# SCIP indexes without a position encoding are interpreted as UTF-16. The published snapshot is immutable; its fingerprint covers imported file contents at import time, **not proof** that the indexer indexed those exact versions. Generate the artifact immediately before importing, without changing source. Freshness/Git tracking is SPEC-04. The CLI imports local SCIP artifacts; the separate read-only MCP host queries them.
+
+## Codex MCP server (local stdio)
+
+Publish the host to a stable directory:
+
+```sh
+dotnet publish src/CodeGraph.Mcp -c Release -o ./publish/mcp
+```
+
+Set `TCG_CONNECTION_STRING` in the local environment used to launch Codex (prefer a dedicated PostgreSQL account with SELECT-only permissions). Set `TCG_MCP_REPOSITORIES` to a comma-separated list of explicitly approved repository UUIDs from the CLI. No empty or wildcard allowlists are accepted. Do not commit credentials or put them in the command line.
+
+Use absolute paths to the published host and dotnet executable on your machine, for example:
+
+```sh
+codex mcp add tainosoft-codegraph -- dotnet /absolute/path/publish/mcp/CodeGraph.Mcp.dll
+codex mcp list
+```
+
+Ensure the environment variables are passed to the child process (Codex config supports `env_vars` for inherited named variables when required):
+
+```toml
+[mcp_servers.tainosoft-codegraph]
+command = "dotnet"
+args = ["/absolute/path/publish/mcp/CodeGraph.Mcp.dll"]
+env_vars = ["TCG_CONNECTION_STRING", "TCG_MCP_REPOSITORIES"]
+```
+
+Available read-only tools: `list_repositories`, `index_status`, `find_symbols`, `get_definition`, `find_references`, `get_code_context`. Responses include status, snapshot ID, warnings and truncation. Pass the snapshot ID from status to pin subsequent calls, and pass an exact symbol key from search. References are not inferred call edges. Context returns only definition snippets (maximum 12,000 characters, at most 5 results) if the local source hash matches the indexed bytes; stale/unavailable files return status and no text. Index freshness as a whole remains SPEC-04. The local process runs as the invoking OS user: do not expose it remotely; protect its approved working trees against concurrent untrusted filesystem changes, use least-privilege storage credentials. Code text is untrusted data.
 
 ## Test
 ```sh
@@ -39,7 +67,7 @@ The database test verifies repeated migration, publishing, reference lookup and 
 The fixture contains two production projects plus a test project, overloaded methods, interface and Unicode. Unit tests use both constructed protobuf messages and an independent Roslyn compiler-derived SCIP fixture validating overloads and cross-project references. External scip-dotnet compatibility remains pending. Follow the [official scip-dotnet docs](https://github.com/sourcegraph/scip-dotnet) to generate SCIP on a trusted dev machine; artifact must be rooted at the registered directory.
 
 ## Limits
-Local CLI with explicitly registered roots only; C# files only; artifact capped at 128 MiB and source files 4 MiB; in-memory parse (later streaming); no automatic indexer execution, no full Git ignore policy, no live freshness checks, no CALLS/test impact inference, no MCP/HTTP, no Rust yet. External symbols are inferred by absence of a local definition. Output limits are hit-count limits rather than token limits. The database is configured for local development; production authentication, ACL and resource controls are not yet implemented.
+Local CLI with explicitly registered roots only; C# files only; artifact capped at 128 MiB and source files 4 MiB; in-memory parse (later streaming); no automatic indexer execution, no full Git ignore policy, no live freshness checks, no CALLS/test impact inference, MCP stdio only (no HTTP), no Rust yet. External symbols are inferred by absence of a local definition. Output limits are hit-count limits rather than token limits. The database is configured for local development; production authentication, ACL and resource controls are not yet implemented.
 
 ## Architecture / provenance
 See [specification](docs/specs/Specification.md), [status](docs/specs/Status.md) and [decisions](docs/architecture/Decisions.md). The SCIP schema is redistributed under Apache-2.0 in src/CodeGraph.Indexing.Scip/Protocol; the message Descriptor was renamed SymbolDescriptor for C# generation (wire tags unchanged). Upstream: https://github.com/scip-code/scip/blob/main/scip.proto.

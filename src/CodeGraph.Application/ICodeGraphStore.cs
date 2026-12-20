@@ -7,6 +7,9 @@ public interface ICodeGraphStore
     Task<Repository> GetRepositoryAsync(Guid id, CancellationToken ct);
     Task PublishAsync(GraphSnapshot snapshot, CancellationToken ct);
     Task<SnapshotStatus?> StatusAsync(Guid repositoryId, CancellationToken ct);
+    Task<SnapshotStatus?> SnapshotAsync(Guid repositoryId, Guid snapshotId, CancellationToken ct);
+    Task<IReadOnlyList<SymbolHit>> FindSymbolsAtAsync(Guid repositoryId, Guid snapshotId, string query, int limit, CancellationToken ct);
+    Task<IReadOnlyList<OccurrenceHit>> FindOccurrencesAtAsync(Guid repositoryId, Guid snapshotId, string key, bool? definitionsOnly, int limit, CancellationToken ct);
     Task<IReadOnlyList<SymbolHit>> FindSymbolsAsync(Guid repositoryId, string query, int limit, CancellationToken ct);
     Task<IReadOnlyList<OccurrenceHit>> FindOccurrencesAsync(Guid repositoryId, string key, int limit, CancellationToken ct);
 }

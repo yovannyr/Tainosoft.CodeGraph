@@ -20,6 +20,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\CodeGraph.Indexing.Scip\CodeGraph.Indexing.Scip.csproj" />
     <ProjectReference Include="..\..\src\CodeGraph.Storage.Postgres\CodeGraph.Storage.Postgres.csproj" />
+    <ProjectReference Include="..\..\src\CodeGraph.Mcp\CodeGraph.Mcp.csproj" />
   </ItemGroup>
 
   <ItemGroup>

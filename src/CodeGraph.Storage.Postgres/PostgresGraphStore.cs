@@ -9,9 +9,11 @@ public sealed class PostgresGraphStore(NpgsqlDataSource dataSource) : ICodeGraph
     private static NpgsqlCommand Command(NpgsqlConnection connection, string sql, NpgsqlTransaction? tx, params object[] values)
     {
         var cmd = new NpgsqlCommand(sql, connection, tx);
-        foreach (var value in values) cmd.Parameters.Add(new NpgsqlParameter { Value = value });
+        foreach (var value in values)
+            cmd.Parameters.Add(value is TypedNull n ? new NpgsqlParameter { Value = DBNull.Value, NpgsqlDbType = n.Type } : new NpgsqlParameter { Value = value });
         return cmd;
     }
+    private sealed record TypedNull(NpgsqlTypes.NpgsqlDbType Type);
     private static async Task Execute(NpgsqlConnection c, NpgsqlTransaction? t, CancellationToken ct, string sql, params object[] values)
     {
         await using var cmd = Command(c, sql, t, values);
@@ -59,7 +61,9 @@ public sealed class PostgresGraphStore(NpgsqlDataSource dataSource) : ICodeGraph
         await Execute(c,t,ct,"INSERT INTO current_snapshot VALUES($1,$2) ON CONFLICT(repo_id) DO UPDATE SET snapshot_id=excluded.snapshot_id",s.RepositoryId,s.Id);
         await t.CommitAsync(ct);
     }
-    public async Task<SnapshotStatus?> StatusAsync(Guid id, CancellationToken ct)
+    public Task<SnapshotStatus?> StatusAsync(Guid id, CancellationToken ct) => ReadStatusAsync(id, null, ct);
+    public Task<SnapshotStatus?> SnapshotAsync(Guid id, Guid snapshotId, CancellationToken ct) => ReadStatusAsync(id, snapshotId, ct);
+    private async Task<SnapshotStatus?> ReadStatusAsync(Guid id, Guid? snapshotId, CancellationToken ct)
     {
         await using var c=await dataSource.OpenConnectionAsync(ct);
         await using var cmd=Command(c,"""
@@ -67,36 +71,47 @@ public sealed class PostgresGraphStore(NpgsqlDataSource dataSource) : ICodeGraph
               (SELECT count(*) FROM document WHERE snapshot_id=s.id),
               (SELECT count(*) FROM symbol WHERE snapshot_id=s.id),
               (SELECT count(*) FROM occurrence WHERE snapshot_id=s.id)
-            FROM snapshot s JOIN current_snapshot cs ON cs.snapshot_id=s.id WHERE cs.repo_id=$1
-            """,null,id);
+            FROM snapshot s WHERE s.repo_id=$1 AND s.id=COALESCE($2::uuid,(SELECT snapshot_id FROM current_snapshot WHERE repo_id=$1))
+            """,null,id,(object?)snapshotId ?? new TypedNull(NpgsqlTypes.NpgsqlDbType.Uuid));
         await using var r=await cmd.ExecuteReaderAsync(ct);
         return await r.ReadAsync(ct) ? new(r.GetGuid(0),r.GetString(1),r.GetString(2),r.GetDateTime(3),r.GetInt64(4),r.GetInt64(5),r.GetInt64(6)) : null;
     }
-    public async Task<IReadOnlyList<SymbolHit>> FindSymbolsAsync(Guid id,string query,int limit,CancellationToken ct)
+    public Task<IReadOnlyList<SymbolHit>> FindSymbolsAsync(Guid id,string query,int limit,CancellationToken ct)
+        => ReadSymbolsAsync(id,null,query,limit,ct);
+    public Task<IReadOnlyList<SymbolHit>> FindSymbolsAtAsync(Guid id,Guid snapshotId,string query,int limit,CancellationToken ct)
+        => ReadSymbolsAsync(id,snapshotId,query,limit,ct);
+    private async Task<IReadOnlyList<SymbolHit>> ReadSymbolsAsync(Guid id,Guid? snapshotId,string query,int limit,CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(query)||query.Length>256) throw new ArgumentException("Query 1–256 characters.");
         await using var c=await dataSource.OpenConnectionAsync(ct);
         await using var cmd=Command(c,"""
             SELECT s.key,s.name,s.kind,s.signature, NOT EXISTS(
               SELECT 1 FROM occurrence o WHERE o.snapshot_id=s.snapshot_id AND o.symbol_key=s.key AND (o.roles & 1)=1)
-            FROM symbol s JOIN current_snapshot cs ON cs.snapshot_id=s.snapshot_id
-            WHERE cs.repo_id=$1 AND (strpos(lower(s.name),lower($2))>0 OR strpos(lower(s.key),lower($2))>0)
-            ORDER BY (s.name=$2) DESC,s.name,s.key LIMIT $3
-            """,null,id,query,Math.Clamp(limit,1,100));
+            FROM symbol s JOIN snapshot sn ON sn.id=s.snapshot_id
+            WHERE sn.repo_id=$1 AND sn.id=COALESCE($2::uuid,(SELECT snapshot_id FROM current_snapshot WHERE repo_id=$1))
+              AND (strpos(lower(s.name),lower($3))>0 OR strpos(lower(s.key),lower($3))>0)
+            ORDER BY (s.name=$3) DESC,s.name,s.key LIMIT $4
+            """,null,id,(object?)snapshotId ?? new TypedNull(NpgsqlTypes.NpgsqlDbType.Uuid),query,Math.Clamp(limit,1,100));
         await using var r=await cmd.ExecuteReaderAsync(ct);
         var result=new List<SymbolHit>();
         while(await r.ReadAsync(ct)) result.Add(new(r.GetString(0),r.GetString(1),r.GetString(2),r.GetString(3),r.GetBoolean(4)));
         return result;
     }
-    public async Task<IReadOnlyList<OccurrenceHit>> FindOccurrencesAsync(Guid id,string key,int limit,CancellationToken ct)
+    public Task<IReadOnlyList<OccurrenceHit>> FindOccurrencesAsync(Guid id,string key,int limit,CancellationToken ct)
+        => ReadOccurrencesAsync(id,null,key,null,limit,ct);
+    public Task<IReadOnlyList<OccurrenceHit>> FindOccurrencesAtAsync(Guid id,Guid snapshotId,string key,bool? definitionsOnly,int limit,CancellationToken ct)
+        => ReadOccurrencesAsync(id,snapshotId,key,definitionsOnly,limit,ct);
+    private async Task<IReadOnlyList<OccurrenceHit>> ReadOccurrencesAsync(Guid id,Guid? snapshotId,string key,bool? definitionsOnly,int limit,CancellationToken ct)
     {
         await using var c=await dataSource.OpenConnectionAsync(ct);
         await using var cmd=Command(c,"""
             SELECT o.path,o.sl,o.sc,o.el,o.ec,o.roles,d.encoding,d.sha256
-            FROM occurrence o JOIN current_snapshot cs ON cs.snapshot_id=o.snapshot_id
+            FROM occurrence o JOIN snapshot sn ON sn.id=o.snapshot_id
             JOIN document d ON d.snapshot_id=o.snapshot_id AND d.path=o.path
-            WHERE cs.repo_id=$1 AND o.symbol_key=$2 ORDER BY (o.roles & 1) DESC,o.path,o.sl,o.sc LIMIT $3
-            """,null,id,key,Math.Clamp(limit,1,100));
+            WHERE sn.repo_id=$1 AND sn.id=COALESCE($2::uuid,(SELECT snapshot_id FROM current_snapshot WHERE repo_id=$1))
+              AND o.symbol_key=$3 AND ($4::boolean IS NULL OR ((o.roles & 1)=1)=$4)
+            ORDER BY (o.roles & 1) DESC,o.path,o.sl,o.sc,o.el,o.ec,o.roles LIMIT $5
+            """,null,id,(object?)snapshotId ?? new TypedNull(NpgsqlTypes.NpgsqlDbType.Uuid),key,(object?)definitionsOnly ?? new TypedNull(NpgsqlTypes.NpgsqlDbType.Boolean),Math.Clamp(limit,1,100));
         await using var r=await cmd.ExecuteReaderAsync(ct);
         var result=new List<OccurrenceHit>();
         while(await r.ReadAsync(ct)) result.Add(new(r.GetString(0),new(r.GetInt32(1),r.GetInt32(2),r.GetInt32(3),r.GetInt32(4)),r.GetInt32(5),r.GetString(6),r.GetString(7)));

@@ -1,7 +1,7 @@
 Test run for <repo>/tests/CodeGraph.UnitTests/bin/Debug/net11.0/CodeGraph.UnitTests.dll (.NETCoreApp,Version=v11.0)
 A total of 1 test files matched the specified pattern.
-[xUnit.net 00:00:00.33]     CodeGraph.UnitTests.PostgresTests.PublishesAndQueriesAtomically [SKIP]
+[xUnit.net 00:00:00.24]     CodeGraph.UnitTests.PostgresTests.PublishesAndQueriesAtomically [SKIP]
   Skipped CodeGraph.UnitTests.PostgresTests.PublishesAndQueriesAtomically [1 ms]
 
-Passed!  - Failed:     0, Passed:    12, Skipped:     1, Total:    13, Duration: 619 ms - CodeGraph.UnitTests.dll (net11.0)
+Passed!  - Failed:     0, Passed:    15, Skipped:     1, Total:    16, Duration: 697 ms - CodeGraph.UnitTests.dll (net11.0)
 VSTEST_ARTIFACTS_DIRECTORY environment variable was not found, falling back to a user-private temporary directory. This is most likely caused by an outdated Microsoft.NET.Test.Sdk package reference in the test project.
