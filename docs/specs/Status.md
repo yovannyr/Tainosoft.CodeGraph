@@ -24,7 +24,7 @@ Owner explicitly approved parallel development while SPEC-02 external compatibil
 
 ## SPEC-04 Refresh — implemented, acceptance pending
 - Git worktree manifest includes tracked source/config SHA-256, HEAD and per-root identity. Freshness diff detects additions, modifications and deletions. Compare-and-swap guards concurrent publication; failed imports preserve last good snapshot.
-- Real Git-worktree test added for tracked changes, rename, config and untracked exclusions; new CI pending. Full semantic artifact regeneration and full database snapshot publication remain required; row-level incremental storage and dependent invalidation verification remain open. No automatic compiler launch.
+- Real Git-worktree test added for tracked changes, rename, config and untracked exclusions. Follow-up CI passed on Linux/macOS, Windows fixture cleanup hit read-only Git objects; cleanup corrected, final CI pending. Full semantic artifact regeneration and full database snapshot publication remain required; row-level incremental storage and dependent invalidation verification remain open. No automatic compiler launch.
 
 ## SPEC-05 Impact — partial implementation
 - Added five read-only MCP tools: get_implementations, get_callers, get_callees, analyze_impact and find_related_tests. Depth 1–3, max 20 hops, cycle detection and reason paths. Candidate tests are heuristic path matches, not coverage.
@@ -32,10 +32,10 @@ Owner explicitly approved parallel development while SPEC-02 external compatibil
 
 ## SPEC-06 Rust — partial implementation
 - Import .rs with explicit position encoding, preserve SCIP implementation relationships, add Cargo feature fixture and unit test for Unicode and trait relationship. Missing encoding fails closed.
-- No real rust-analyzer SCIP generated or Cargo build executed in this environment. Rust CALLS unsupported.
+- Rust ground-truth expectation manifest added (trait, struct, feature-enabled function reference); upstream explicit UTF-8 positions confirmed by source review. No real rust-analyzer SCIP generated or Cargo build executed in this environment. Rust CALLS unsupported.
 
 ## SPEC-07 Benchmark — harness implemented, empirical evaluation pending
-- Paired JSONL protocol and Python aggregator; reports actual paired counts and missing tokens as null. Two aggregation tests passed; not agent benchmark results. Need 10–20 actual tasks on VertexBPMN and Rust, matched sessions and recorded measurements.
+- Paired JSONL protocol and Python aggregator; reports actual paired counts and missing tokens as null. Four aggregation tests passed, including finite/integer metric validation and paired correctness regression; not agent benchmark results. Need 10–20 actual tasks on VertexBPMN and Rust, matched sessions and recorded measurements.
 
 ## SPEC-08 Central server — preview, acceptance pending
 - ASP.NET Core .NET 11 with SDK Streamable HTTP in stateless mode, bearer auth, loopback only, request/rate limits, REST queries and same repo allowlist. One principal per process; no multi-tenant identity provider. Linux/proxy and backup instructions provided. Authentication unit test passes; real HTTP integration, cross-repository transport and restore not yet verified. No public deployment.
