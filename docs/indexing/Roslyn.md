@@ -37,7 +37,7 @@ DLL paths must be fully qualified local files. The manifest is trusted
 operator input; do not use a generated or downloaded manifest without review.
 
 No MSBuild, project scripts, source generators, analyzers or assembly execution.
-The CLR metadata is read into memory. Compilation errors, missing dependencies,
+The CLR metadata is read into memory (512 MiB aggregate reference limit, 128 MiB aggregate source limit). Compilation errors, missing dependencies,
 invalid source hashes or BOM input are rejected without publishing a snapshot.
 The manifest and reference hashes participate in the analyzer identity;
 changing the enrichment inputs causes a new snapshot even when the SCIP

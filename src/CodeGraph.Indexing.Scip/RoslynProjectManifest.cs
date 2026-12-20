@@ -36,10 +36,11 @@ public static class RoslynProjectManifest
         if(projects.Length is <1 or >100)throw new InvalidDataException("Supply 1–100 explicit projects.");
         using var identity=IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         identity.AppendData(SHA256.HashData(specification));
+        identity.AppendData(Encoding.UTF8.GetBytes(typeof(CSharpCompilation).Assembly.GetName().Version!.ToString()));
         var compilations=new Dictionary<string,CSharpCompilation>(StringComparer.Ordinal);
         var documents=graph.Documents.ToDictionary(d=>d.Path,StringComparer.Ordinal);
         var cachedReferences=new Dictionary<string,PortableExecutableReference>(StringComparer.Ordinal);
-        long totalBytes=0;
+        long totalBytes=0,sourceBytes=0;int sourceCount=0;
         foreach(var project in projects)
         {
             ct.ThrowIfCancellationRequested();
@@ -56,6 +57,8 @@ public static class RoslynProjectManifest
                 var bytes=await ReadBoundedAsync(ScipImporter.SafeSourcePath(repo.Root,path),4*1024*1024,ct);
                 if(!Convert.ToHexString(SHA256.HashData(bytes)).Equals(doc.Sha256,StringComparison.OrdinalIgnoreCase))
                     throw new InvalidDataException("Roslyn source differs from imported snapshot.");
+                sourceBytes+=bytes.Length;sourceCount++;
+                if(sourceBytes>128L*1024*1024||sourceCount>20000)throw new InvalidDataException("Roslyn aggregate source limit exceeded.");
                 var text=new UTF8Encoding(false,true).GetString(bytes);
                 // Current evidence API matches exact UTF-8 bytes; reject BOM rather than shift source positions.
                 if(text.StartsWith('\uFEFF'))throw new InvalidDataException("Roslyn preview requires UTF-8 source without BOM.");

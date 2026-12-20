@@ -13,7 +13,8 @@ public static class RoslynEnricher
         if(compilation.GetDiagnostics(ct).Any(d=>d.Severity==DiagnosticSeverity.Error))
             throw new InvalidDataException("A compilation with errors cannot supply call evidence.");
         var relationships=graph.Relationships.ToHashSet();
-        var byPath=graph.Occurrences.ToLookup(o=>o.Path,StringComparer.Ordinal);
+        var positions=graph.Occurrences.GroupBy(o=>(o.Path,o.Range,o.IsDefinition))
+            .ToDictionary(g=>g.Key,g=>g.Select(o=>o.SymbolKey).Distinct(StringComparer.Ordinal).Take(2).ToArray());
         var docs=graph.Documents.ToDictionary(d=>d.Path,StringComparer.Ordinal);
         foreach(var tree in compilation.SyntaxTrees)
         {
@@ -27,8 +28,7 @@ public static class RoslynEnricher
             {
                 var span=tree.GetLineSpan(token.Span,ct);
                 var range=new SourceRange(span.StartLinePosition.Line,span.StartLinePosition.Character,span.EndLinePosition.Line,span.EndLinePosition.Character);
-                var keys=byPath[tree.FilePath].Where(o=>o.IsDefinition==definition&&o.Range==range).Select(o=>o.SymbolKey).Distinct().Take(2).ToArray();
-                return keys.Length==1?keys[0]:null;
+                return positions.TryGetValue((tree.FilePath,range,definition),out var keys)&&keys.Length==1?keys[0]:null;
             }
             foreach(var call in tree.GetRoot(ct).DescendantNodes().OfType<InvocationExpressionSyntax>())
             {
@@ -39,7 +39,24 @@ public static class RoslynEnricher
                 var name=call.Expression switch {MemberAccessExpressionSyntax m=>m.Name.Identifier,SimpleNameSyntax n=>n.Identifier,_=>default};
                 if(name.RawKind==0)continue;
                 var from=Key(caller.Identifier,true);var to=Key(name,false);
-                if(from is not null&&to is not null)relationships.Add(new(from,to,"CALLS"));
+                if(from is null||to is null)continue;
+                // When the callee declaration is available in this compilation, cross-check its exact
+                // SCIP definition key. Mismatching semantic bindings must not become call edges.
+                var declarations=callee.OriginalDefinition.DeclaringSyntaxReferences;
+                if(declarations.Length>0)
+                {
+                    var verified=false;
+                    foreach(var reference in declarations)
+                    {
+                        if(reference.GetSyntax(ct) is not MethodDeclarationSyntax target)continue;
+                        var span=target.SyntaxTree.GetLineSpan(target.Identifier.Span,ct);
+                        var range=new SourceRange(span.StartLinePosition.Line,span.StartLinePosition.Character,span.EndLinePosition.Line,span.EndLinePosition.Character);
+                        if(positions.TryGetValue((target.SyntaxTree.FilePath,range,true),out var targetKeys)&&targetKeys.Length==1&&targetKeys[0]==to)
+                            verified=true;
+                    }
+                    if(!verified)continue;
+                }
+                relationships.Add(new(from,to,"CALLS"));
             }
         }
         return graph with {Relationships=relationships.ToArray(),Analyzer=graph.Analyzer+" + Roslyn static calls"};
