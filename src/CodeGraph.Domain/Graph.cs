@@ -24,8 +24,8 @@ public sealed record ManifestDiff(IReadOnlyList<string> Added, IReadOnlyList<str
     {
         var before=(old?.Files??[]).Where(x=>x.Sha256!=null).ToDictionary(x=>x.Path,x=>x.Sha256,StringComparer.Ordinal);
         var after=current.Files.Where(x=>x.Sha256!=null).ToDictionary(x=>x.Path,x=>x.Sha256,StringComparer.Ordinal);
-        return new(after.Keys.Except(before.Keys).Order().ToArray(),
-            after.Keys.Intersect(before.Keys).Where(k=>before[k]!=after[k]).Order().ToArray(),
-            before.Keys.Except(after.Keys).Order().ToArray());
+        return new(after.Keys.Except(before.Keys,StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray(),
+            after.Keys.Intersect(before.Keys,StringComparer.Ordinal).Where(k=>before[k]!=after[k]).Order(StringComparer.Ordinal).ToArray(),
+            before.Keys.Except(after.Keys,StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray());
     }
 }

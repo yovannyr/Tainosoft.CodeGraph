@@ -22,6 +22,7 @@
     <ProjectReference Include="..\..\src\CodeGraph.Storage.Postgres\CodeGraph.Storage.Postgres.csproj" />
     <ProjectReference Include="..\..\src\CodeGraph.Mcp\CodeGraph.Mcp.csproj" />
     <ProjectReference Include="../../src/CodeGraph.Server/CodeGraph.Server.csproj" />
+    <ProjectReference Include="../../src/CodeGraph.Cli/CodeGraph.Cli.csproj" />
   </ItemGroup>
 
   <ItemGroup>
