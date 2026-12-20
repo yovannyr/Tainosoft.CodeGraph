@@ -42,6 +42,23 @@ jobs:
         with:
           dotnet-version: '11.0.x'
       - run: dotnet test Tainosoft.CodeGraph.slnx
+      - name: Backup and restore disposable CI database
+        shell: bash
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          docker exec "$PG_CONTAINER" pg_dump -U codegraph -d codegraph -Fc -f /tmp/tcg-ci.dump
+          docker exec "$PG_CONTAINER" createdb -U codegraph tcg_restore
+          docker exec "$PG_CONTAINER" pg_restore --exit-on-error -U codegraph -d tcg_restore /tmp/tcg-ci.dump
+          # Compare deterministic whole-table digests, including old and current snapshots.
+          for table in repository snapshot current_snapshot document symbol occurrence relationship snapshot_bucket; do
+            sql="SELECT count(*) || ':' || md5(coalesce(string_agg(to_jsonb(t)::text, E'\\n' ORDER BY to_jsonb(t)::text), '')) FROM $table t"
+            before=$(docker exec "$PG_CONTAINER" psql -X -At -v ON_ERROR_STOP=1 -U codegraph -d codegraph -c "$sql")
+            after=$(docker exec "$PG_CONTAINER" psql -X -At -v ON_ERROR_STOP=1 -U codegraph -d tcg_restore -c "$sql")
+            test "$before" = "$after"
+            printf 'Verified restored table %s: %s\n' "$table" "$after"
+          done
   rust-scip:
     runs-on: ubuntu-latest
     timeout-minutes: 12

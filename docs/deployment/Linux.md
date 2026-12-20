@@ -21,3 +21,9 @@ PGPASSFILE). Restore into a new isolated database with pg_restore --exit-on-erro
 source hashes before switching. Back up authorized worktrees separately.
 Test restoration and HTTP client/ACL behavior before production. No live remote
 deployment or backup restoration has been performed.
+
+The CI includes a PostgreSQL backup/restore exercise against its disposable
+database: pg_dump custom-format, pg_restore into a new database, and deterministic
+row counts and table digests including previous snapshots and semantic bucket
+metadata. It must pass before claiming restore acceptance. Production copies
+and credentials are never involved in CI.
