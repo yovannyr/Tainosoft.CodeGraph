@@ -77,4 +77,23 @@ public sealed class ImportTests
         }
         finally { Directory.Delete(root,true); }
     }
+    [Fact]
+    public async Task RejectsMalformedProtobufAndOversizedCompositeKey()
+    {
+        var temp=Path.GetTempPath();
+        if(OperatingSystem.IsMacOS()&&temp.StartsWith("/var/"))temp="/private"+temp;
+        var root=Path.Combine(temp,"tcg-bounded-"+Guid.NewGuid());Directory.CreateDirectory(root);
+        try {
+            var artifact=Path.Combine(root,"test.scip");
+            var repo=new Repository(Guid.NewGuid(),root);
+            await File.WriteAllBytesAsync(artifact,[0xff,0xff]);
+            await Assert.ThrowsAsync<InvalidDataException>(()=>ScipImporter.ImportAsync(repo,artifact));
+            await File.WriteAllTextAsync(Path.Combine(root,"A.cs"),"M");
+            var index=new ScipIndex{Metadata=new(){ProjectRoot=new Uri(root+Path.DirectorySeparatorChar).AbsoluteUri}};
+            index.Documents.Add(new Document{RelativePath="A.cs",Language="csharp",Occurrences={new Occurrence{
+                Symbol=new string('x',1025),SymbolRoles=1,SingleLineRange=new(){Line=0,StartCharacter=0,EndCharacter=1}}}});
+            await File.WriteAllBytesAsync(artifact,index.ToByteArray());
+            await Assert.ThrowsAsync<InvalidDataException>(()=>ScipImporter.ImportAsync(repo,artifact));
+        } finally {Directory.Delete(root,true);}
+    }
 }

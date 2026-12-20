@@ -14,9 +14,12 @@ public static class ScipImporter
 
     public static async Task<GraphSnapshot> ImportAsync(Repository repository, string artifact, CancellationToken ct = default, IReadOnlySet<string>? allowedPaths = null)
     {
-        if (new FileInfo(artifact).Length > 128L * 1024 * 1024) throw new InvalidDataException("SCIP artifact exceeds 128 MiB.");
-        var bytes = await File.ReadAllBytesAsync(artifact, ct);
-        ScipIndex index = ScipIndex.Parser.ParseFrom(bytes);
+        var bytes = await ReadBoundedAsync(artifact,128*1024*1024,ct);
+        ScipIndex index;
+        try{index=ScipIndex.Parser.ParseFrom(bytes);}
+        catch(InvalidProtocolBufferException e){throw new InvalidDataException("Malformed SCIP protobuf.",e);}
+        if(index.Documents.Count>100000||index.ExternalSymbols.Count>1000000)
+            throw new InvalidDataException("SCIP artifact exceeds document/symbol limits.");
         if (index.Metadata is null || index.Metadata.ProjectRoot.Length == 0)
             throw new InvalidDataException("Missing SCIP metadata/project root.");
         if (!Uri.TryCreate(index.Metadata.ProjectRoot, UriKind.Absolute, out var sourceRoot) || !sourceRoot.IsFile ||
@@ -27,16 +30,33 @@ public static class ScipImporter
         var symbols = new Dictionary<string, SymbolFact>(StringComparer.Ordinal);
         var occurrences = new HashSet<OccurrenceFact>();
         var relationships = new HashSet<RelationshipFact>();
-        string Key(string raw, string path) => raw.StartsWith("local ", StringComparison.Ordinal) ? $"{path.Length}:{path}:{raw}" : raw;
+        string Key(string raw, string path)
+        {
+            var key=raw.StartsWith("local ",StringComparison.Ordinal)?$"{path.Length}:{path}:{raw}":raw;
+            // Composite PostgreSQL B-tree keys include two symbol keys or a key and path.
+            if(Encoding.UTF8.GetByteCount(key)>1024||key.Contains('\0'))throw new InvalidDataException("SCIP symbol key exceeds storage constraints.");
+            return key;
+        }
         void Ensure(string key) { if (!symbols.ContainsKey(key)) symbols.Add(key, new(key, key, "", "")); }
+        void CheckFactLimits()
+        {
+            ct.ThrowIfCancellationRequested();
+            if(symbols.Count>1000000||occurrences.Count>2000000||relationships.Count>2000000)
+                throw new InvalidDataException("SCIP artifact exceeds semantic fact limits.");
+        }
         void AddSymbol(SymbolInformation info, string path)
         {
+            CheckFactLimits();
             if (string.IsNullOrWhiteSpace(info.Symbol)) return;
             var key = Key(info.Symbol, path);
-            symbols[key] = new(key, string.IsNullOrEmpty(info.DisplayName) ? info.Symbol : info.DisplayName,
-                info.Kind.ToString(), info.SignatureDocumentation?.Text ?? "");
+            var display=string.IsNullOrEmpty(info.DisplayName)?info.Symbol:info.DisplayName;
+            var signature=info.SignatureDocumentation?.Text??"";
+            if(Encoding.UTF8.GetByteCount(display)>4096||Encoding.UTF8.GetByteCount(signature)>65536||display.Contains('\0')||signature.Contains('\0'))
+                throw new InvalidDataException("SCIP symbol metadata exceeds storage limits.");
+            symbols[key]=new(key,display,info.Kind.ToString(),signature);
             foreach (var r in info.Relationships)
             {
+                CheckFactLimits();
                 if (string.IsNullOrWhiteSpace(r.Symbol)) continue;
                 var target = Key(r.Symbol, path);
                 Ensure(target);
@@ -60,8 +80,7 @@ public static class ScipImporter
             if (allowedPaths is not null && !allowedPaths.Contains(doc.RelativePath)) continue;
             var full = SafeSourcePath(repository.Root, doc.RelativePath);
             if (!paths.Add(doc.RelativePath)) throw new InvalidDataException("Duplicate document.");
-            if (new FileInfo(full).Length > 4 * 1024 * 1024) throw new InvalidDataException("Source file exceeds 4 MiB.");
-            var source = await File.ReadAllBytesAsync(full, ct);
+            var source = await ReadBoundedAsync(full,4*1024*1024,ct);
             using var reader = new StreamReader(new MemoryStream(source), new UTF8Encoding(false, true), detectEncodingFromByteOrderMarks: true);
             var sourceText = await reader.ReadToEndAsync(ct);
             if (!string.IsNullOrEmpty(doc.Text) && !string.Equals(doc.Text, sourceText, StringComparison.Ordinal))
@@ -74,12 +93,14 @@ public static class ScipImporter
             foreach (var sym in doc.Symbols) AddSymbol(sym, doc.RelativePath);
             foreach (var occ in doc.Occurrences)
             {
+                CheckFactLimits();
                 if (string.IsNullOrWhiteSpace(occ.Symbol)) continue;
                 var key = Key(occ.Symbol, doc.RelativePath);
                 Ensure(key);
                 occurrences.Add(new(key, doc.RelativePath, NormalizeRange(DecodeRange(occ), lines, encoding), occ.SymbolRoles));
             }
         }
+        CheckFactLimits();
         if (docs.Count == 0) throw new InvalidDataException("No supported C# or Rust documents indexed.");
         // This fingerprint represents imported documents, not Git/configuration freshness (SPEC-04).
         var fingerprint = Hash(Encoding.UTF8.GetBytes(string.Join("\n", docs.OrderBy(d => d.Path, StringComparer.Ordinal).Select(d => d.Path + "\0" + d.Sha256))));
@@ -87,9 +108,22 @@ public static class ScipImporter
             $"{index.Metadata.ToolInfo?.Name} {index.Metadata.ToolInfo?.Version}".Trim(), Hash(bytes),
             docs, symbols.Values.ToArray(), occurrences.ToArray(), relationships.ToArray());
     }
+    private static async Task<byte[]> ReadBoundedAsync(string path,int maximum,CancellationToken ct)
+    {
+        await using var stream=File.OpenRead(path);
+        if(stream.Length>maximum)throw new InvalidDataException("SCIP input exceeds byte limit.");
+        using var buffer=new MemoryStream((int)stream.Length);
+        var chunk=new byte[8192];int count;
+        while((count=await stream.ReadAsync(chunk,ct))>0)
+        {
+            if(buffer.Length+count>maximum)throw new InvalidDataException("SCIP input exceeds byte limit.");
+            buffer.Write(chunk,0,count);
+        }
+        return buffer.ToArray();
+    }
     public static string SafeSourcePath(string root, string path)
     {
-        if (string.IsNullOrWhiteSpace(path) || Path.IsPathRooted(path) || path.Contains('\\') || path.Contains(':') ||
+        if (string.IsNullOrWhiteSpace(path) || Encoding.UTF8.GetByteCount(path)>1024 || path.Contains('\0') || Path.IsPathRooted(path) || path.Contains('\\') || path.Contains(':') ||
             path.Split('/').Any(s => s is "" or "." or ".." || Exclude.Contains(s)))
             throw new InvalidDataException("Invalid relative source path.");
         var current = Path.GetFullPath(root);
