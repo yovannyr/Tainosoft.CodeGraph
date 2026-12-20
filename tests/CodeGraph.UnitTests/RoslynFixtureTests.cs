@@ -1,0 +1,79 @@
+using CodeGraph.Domain;
+using CodeGraph.Indexing.Scip;
+using Google.Protobuf;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Scip;
+using ScipIndex = Scip.Index;
+
+namespace CodeGraph.UnitTests;
+
+/// <summary>Independent compiler-derived SCIP fixture, not a compatibility test of scip-dotnet.</summary>
+public sealed class RoslynFixtureTests
+{
+    [Fact]
+    public async Task CompilerResolvedOverloadsSurviveScipImport()
+    {
+        var temp = Path.GetTempPath();
+        if (OperatingSystem.IsMacOS() && temp.StartsWith("/var/")) temp = "/private" + temp;
+        var root = Path.Combine(temp, "tcg-roslyn-" + Guid.NewGuid());
+        Directory.CreateDirectory(root);
+        try
+        {
+            var sources = new[] { "Calculator.cs", "Feature.cs" };
+            var trees = new List<SyntaxTree>();
+            foreach (var name in sources)
+            {
+                var text = (await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory, "FixtureSources", name)))
+                    .Replace("\r\n", "\n").Replace("\n", "\r\n");
+                await File.WriteAllTextAsync(Path.Combine(root,name),text);
+                trees.Add(CSharpSyntaxTree.ParseText(text,path:name));
+            }
+            var runtimeRefs = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!)
+                .Split(Path.PathSeparator).Distinct().Select(path => MetadataReference.CreateFromFile(path)).ToArray();
+            var options = new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary);
+            var core = CSharpCompilation.Create("Fixture.Core", [trees[0]], runtimeRefs, options);
+            var consumer = CSharpCompilation.Create("Fixture.Consumer", [trees[1]], runtimeRefs.Append<MetadataReference>(core.ToMetadataReference()), options);
+            Assert.Empty(core.GetDiagnostics().Where(d=>d.Severity==DiagnosticSeverity.Error));
+            Assert.Empty(consumer.GetDiagnostics().Where(d=>d.Severity==DiagnosticSeverity.Error));
+            var index = new ScipIndex { Metadata = new() { ProjectRoot = new Uri(root+Path.DirectorySeparatorChar).AbsoluteUri,
+                ToolInfo = new(){ Name = "TCG Roslyn compiler fixture", Version = typeof(CSharpCompilation).Assembly.GetName().Version!.ToString() } } };
+            string Key(IMethodSymbol method) => $"scip-tcg nuget {method.ContainingAssembly.Name} 1.0 `{method.GetDocumentationCommentId()}`().";
+            foreach (var (comp,tree) in new[] { (core,trees[0]), (consumer,trees[1]) })
+            {
+                var model = comp.GetSemanticModel(tree);
+                var doc = new Document { RelativePath=tree.FilePath, Language="csharp", Text=tree.ToString(), PositionEncoding=PositionEncoding.Utf16CodeUnitOffsetFromLineStart };
+                void Add(IMethodSymbol method, SyntaxToken token, int roles)
+                {
+                    var span=tree.GetLineSpan(token.Span).Span;
+                    var key=Key(method);
+                    doc.Occurrences.Add(new Occurrence { Symbol=key, SymbolRoles=roles, SingleLineRange=new(){Line=span.Start.Line,StartCharacter=span.Start.Character,EndCharacter=span.End.Character} });
+                    if (roles==1) doc.Symbols.Add(new SymbolInformation { Symbol=key, DisplayName=method.Name });
+                }
+                foreach (var declared in tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>())
+                    if (model.GetDeclaredSymbol(declared) is IMethodSymbol symbol) Add(symbol,declared.Identifier,1);
+                foreach (var invocation in tree.GetRoot().DescendantNodes().OfType<InvocationExpressionSyntax>())
+                    if (invocation.Expression is MemberAccessExpressionSyntax member && model.GetSymbolInfo(invocation).Symbol is IMethodSymbol symbol)
+                        Add(symbol,member.Name.Identifier,0);
+                index.Documents.Add(doc);
+            }
+            var artifact=Path.Combine(root,"compiler.scip");
+            await File.WriteAllBytesAsync(artifact,index.ToByteArray());
+            var graph=await ScipImporter.ImportAsync(new Repository(Guid.NewGuid(),root),artifact);
+            var overloads=graph.Symbols.Where(s=>s.Key.Contains("Fixture.Core.Calculator.Add(")).ToArray();
+            Assert.Equal(2,overloads.Length);
+            foreach (var overload in overloads)
+            {
+                var occurrences=graph.Occurrences.Where(x=>x.SymbolKey==overload.Key).ToArray();
+                var definition=Assert.Single(occurrences,x=>x.IsDefinition);
+                var reference=Assert.Single(occurrences,x=>!x.IsDefinition);
+                Assert.Equal("Calculator.cs",definition.Path);
+                Assert.Equal("Feature.cs",reference.Path);
+                var line=(await File.ReadAllLinesAsync(Path.Combine(root,reference.Path)))[reference.Range.StartLine];
+                Assert.Equal("Add",line[reference.Range.StartColumn..reference.Range.EndColumn]);
+            }
+        }
+        finally { Directory.Delete(root,true); }
+    }
+}

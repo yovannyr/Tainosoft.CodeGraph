@@ -31,6 +31,23 @@ public sealed class ImportTests
     [InlineData("C:/Secret.cs")]
     public void RejectsUnsafePaths(string path) => Assert.Throws<InvalidDataException>(() => ScipImporter.SafeSourcePath(Path.GetTempPath(),path));
 
+    [Theory]
+    [InlineData(PositionEncoding.Utf8CodeUnitOffsetFromLineStart, 4, 5)]
+    [InlineData(PositionEncoding.Utf16CodeUnitOffsetFromLineStart, 2, 3)]
+    [InlineData(PositionEncoding.Utf32CodeUnitOffsetFromLineStart, 1, 2)]
+    public void NormalizesUnicodeColumns(PositionEncoding encoding, int start, int end)
+    {
+        Assert.Equal(new SourceRange(0,2,0,3),
+            ScipImporter.NormalizeRange(new SourceRange(0,start,0,end), ["🚀M"], encoding));
+    }
+
+    [Fact]
+    public void RejectsRangesSplittingUnicodeOrExceedingDocument()
+    {
+        Assert.Throws<InvalidDataException>(()=>ScipImporter.NormalizeRange(new(0,1,0,2), ["🚀M"], PositionEncoding.Utf8CodeUnitOffsetFromLineStart));
+        Assert.Throws<InvalidDataException>(()=>ScipImporter.NormalizeRange(new(0,0,1,1), ["M"], PositionEncoding.Utf16CodeUnitOffsetFromLineStart));
+    }
+
     [Fact]
     public async Task ImportsOverloadsCrossDocumentReferencesAndScopesLocals()
     {
@@ -41,7 +58,7 @@ public sealed class ImportTests
         try
         {
             await File.WriteAllTextAsync(Path.Combine(root,"A.cs"),"// 🚀\r\nclass A {}\r\n");
-            await File.WriteAllTextAsync(Path.Combine(root,"B.cs"),"class B {}\r\n");
+            await File.WriteAllTextAsync(Path.Combine(root,"B.cs"),"// second\r\nclass B {}\r\n");
             const string first = "scip-dotnet nuget Fixture 1.0 A#M().";
             const string second = "scip-dotnet nuget Fixture 1.0 A#M(+1).";
             static Occurrence Occ(string symbol,int roles) => new() { Symbol=symbol, SymbolRoles=roles, SingleLineRange=new(){ Line=1,StartCharacter=0,EndCharacter=1 } };

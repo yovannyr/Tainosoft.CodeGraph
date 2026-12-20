@@ -25,7 +25,7 @@ dotnet run --project src/CodeGraph.Cli -- symbols --repo $repo --query Engine
 dotnet run --project src/CodeGraph.Cli -- references --repo $repo --symbol "REPLACE_WITH_SYMBOL_KEY"
 ```
 
-All commands return JSON except help and errors. A reference result with roles bit 1 is a definition, not a usage. Ranges are half-open, zero-based, with retained SCIP position encoding; older C# SCIP indexes without a position encoding are interpreted as UTF-16. The published snapshot is immutable; its fingerprint covers imported file contents at import time, **not proof** that the indexer indexed those exact versions. Generate the artifact immediately before importing, without changing source. Freshness/Git tracking is SPEC-04. This is a local CLI, not an MCP server yet.
+All commands return JSON except help and errors. A reference result with roles bit 1 is a definition, not a usage. Ranges are half-open, zero-based, normalized to UTF-16 columns with source bounds checks; older C# SCIP indexes without a position encoding are interpreted as UTF-16. The published snapshot is immutable; its fingerprint covers imported file contents at import time, **not proof** that the indexer indexed those exact versions. Generate the artifact immediately before importing, without changing source. Freshness/Git tracking is SPEC-04. This is a local CLI, not an MCP server yet.
 
 ## Test
 ```sh
@@ -36,7 +36,7 @@ dotnet test fixtures/dotnet/Fixture.slnx
 ```
 The database test verifies repeated migration, publishing, reference lookup and rollback of an invalid snapshot. CI defines an additional PostgreSQL service job.
 
-The fixture contains two production projects plus a test project, overloaded methods, interface and Unicode. Unit tests use constructed protobuf messages; actual compiler-produced SCIP acceptance is still pending. Follow the [official scip-dotnet docs](https://github.com/sourcegraph/scip-dotnet) to generate SCIP on a trusted dev machine; artifact must be rooted at the registered directory.
+The fixture contains two production projects plus a test project, overloaded methods, interface and Unicode. Unit tests use both constructed protobuf messages and an independent Roslyn compiler-derived SCIP fixture validating overloads and cross-project references. External scip-dotnet compatibility remains pending. Follow the [official scip-dotnet docs](https://github.com/sourcegraph/scip-dotnet) to generate SCIP on a trusted dev machine; artifact must be rooted at the registered directory.
 
 ## Limits
 Local CLI with explicitly registered roots only; C# files only; artifact capped at 128 MiB and source files 4 MiB; in-memory parse (later streaming); no automatic indexer execution, no full Git ignore policy, no live freshness checks, no CALLS/test impact inference, no MCP/HTTP, no Rust yet. External symbols are inferred by absence of a local definition. Output limits are hit-count limits rather than token limits. The database is configured for local development; production authentication, ACL and resource controls are not yet implemented.

@@ -58,23 +58,22 @@ public static class ScipImporter
             if (!paths.Add(doc.RelativePath)) throw new InvalidDataException("Duplicate document.");
             if (new FileInfo(full).Length > 4 * 1024 * 1024) throw new InvalidDataException("Source file exceeds 4 MiB.");
             var source = await File.ReadAllBytesAsync(full, ct);
-            if (!string.IsNullOrEmpty(doc.Text))
-            {
-                using var reader = new StreamReader(new MemoryStream(source), Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
-                if (!string.Equals(doc.Text, await reader.ReadToEndAsync(ct), StringComparison.Ordinal))
-                    throw new InvalidDataException("SCIP document text differs from the current source.");
-            }
+            using var reader = new StreamReader(new MemoryStream(source), new UTF8Encoding(false, true), detectEncodingFromByteOrderMarks: true);
+            var sourceText = await reader.ReadToEndAsync(ct);
+            if (!string.IsNullOrEmpty(doc.Text) && !string.Equals(doc.Text, sourceText, StringComparison.Ordinal))
+                throw new InvalidDataException("SCIP document text differs from the current source.");
             // Older scip-dotnet omits position_encoding; C# Roslyn columns are UTF-16.
             var encoding = doc.PositionEncoding == PositionEncoding.UnspecifiedPositionEncoding
                 ? PositionEncoding.Utf16CodeUnitOffsetFromLineStart : doc.PositionEncoding;
-            docs.Add(new(doc.RelativePath, doc.Language, Hash(source), source.LongLength, encoding.ToString()));
+            var lines = sourceText.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
+            docs.Add(new(doc.RelativePath, doc.Language, Hash(source), source.LongLength, PositionEncoding.Utf16CodeUnitOffsetFromLineStart.ToString()));
             foreach (var sym in doc.Symbols) AddSymbol(sym, doc.RelativePath);
             foreach (var occ in doc.Occurrences)
             {
                 if (string.IsNullOrWhiteSpace(occ.Symbol)) continue;
                 var key = Key(occ.Symbol, doc.RelativePath);
                 Ensure(key);
-                occurrences.Add(new(key, doc.RelativePath, DecodeRange(occ), occ.SymbolRoles));
+                occurrences.Add(new(key, doc.RelativePath, NormalizeRange(DecodeRange(occ), lines, encoding), occ.SymbolRoles));
             }
         }
         if (docs.Count == 0) throw new InvalidDataException("No C# documents indexed.");
@@ -114,6 +113,42 @@ public static class ScipImporter
             range.EndColumn < 0 || range.EndLine == range.StartLine && range.EndColumn < range.StartColumn)
             throw new InvalidDataException("Inverted or negative SCIP range.");
         return range;
+    }
+    public static SourceRange NormalizeRange(SourceRange range, IReadOnlyList<string> lines, PositionEncoding encoding)
+    {
+        if (range.StartLine < 0 || range.EndLine >= lines.Count || range.EndLine < range.StartLine ||
+            range.StartColumn < 0 || range.EndColumn < 0)
+            throw new InvalidDataException("SCIP range is outside the source document.");
+        int ToUtf16(string line, int offset)
+        {
+            if (encoding is not (PositionEncoding.Utf8CodeUnitOffsetFromLineStart or PositionEncoding.Utf16CodeUnitOffsetFromLineStart or PositionEncoding.Utf32CodeUnitOffsetFromLineStart))
+                throw new InvalidDataException("Unsupported SCIP position encoding.");
+            if (encoding == PositionEncoding.Utf16CodeUnitOffsetFromLineStart)
+            {
+                if (offset > line.Length || offset > 0 && offset < line.Length && char.IsHighSurrogate(line[offset - 1]) && char.IsLowSurrogate(line[offset]))
+                    throw new InvalidDataException("SCIP column is outside the line or splits a Unicode scalar.");
+                return offset;
+            }
+            int units = 0, utf16 = 0;
+            foreach (var rune in line.EnumerateRunes())
+            {
+                if (offset == units) return utf16;
+                units += encoding switch
+                {
+                    PositionEncoding.Utf8CodeUnitOffsetFromLineStart => rune.Utf8SequenceLength,
+                    PositionEncoding.Utf32CodeUnitOffsetFromLineStart => 1,
+                    _ => rune.Utf16SequenceLength
+                };
+                utf16 += rune.Utf16SequenceLength;
+                if (units > offset) throw new InvalidDataException("SCIP range splits a Unicode scalar.");
+            }
+            if (units == offset) return utf16;
+            throw new InvalidDataException("SCIP column is outside the source line.");
+        }
+        var start = ToUtf16(lines[range.StartLine], range.StartColumn);
+        var end = ToUtf16(lines[range.EndLine], range.EndColumn);
+        if (range.StartLine == range.EndLine && end < start) throw new InvalidDataException("Inverted SCIP range.");
+        return new(range.StartLine, start, range.EndLine, end);
     }
     private static string Hash(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
 }
