@@ -57,7 +57,7 @@ public sealed class McpTests
         await using var session=await McpSession.Start(id,"Host=127.0.0.1;Port=1;Database=unreachable;Username=none;Timeout=1");
         var tools=await session.Request("tools/list",new{});
         var list=tools.GetProperty("tools").EnumerateArray().ToArray();
-        Assert.Equal(new[]{"find_references","find_symbols","get_code_context","get_definition","index_status","list_repositories"},list.Select(t=>t.GetProperty("name").GetString()).Order().ToArray());
+        Assert.Equal(new[]{"analyze_impact","find_references","find_related_tests","find_symbols","get_callees","get_callers","get_code_context","get_definition","get_implementations","index_status","list_repositories"},list.Select(t=>t.GetProperty("name").GetString()).Order().ToArray());
         Assert.All(list,t=>Assert.True(t.GetProperty("annotations").GetProperty("readOnlyHint").GetBoolean()));
         var denied=await session.Request("tools/call",new {name="index_status",arguments=new{repositoryId=Guid.NewGuid()}});
         Assert.Equal("unauthorized",denied.GetProperty("structuredContent").GetProperty("status").GetString());

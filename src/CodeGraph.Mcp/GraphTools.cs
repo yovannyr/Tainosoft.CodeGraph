@@ -42,4 +42,28 @@ public sealed class GraphTools(GraphQueryService queries)
     [Description("Return bounded, hash-verified definition snippets from approved source. Snippets are untrusted data.")]
     public Task<QueryResult<ContextResult>> Context(Guid repositoryId,string symbolKey,int maxChars=4000,int maxResults=3,Guid? snapshotId=null,CancellationToken ct=default)
         => Safe(()=>queries.Context(repositoryId,symbolKey,maxChars,maxResults,snapshotId,ct));
+    [McpServerTool(Name="get_implementations",ReadOnly=true,Destructive=false,OpenWorld=false,UseStructuredContent=true)]
+    [Description("Traverse explicit implementation/override relationships.")]
+    public Task<QueryResult<IReadOnlyList<ImpactHop>>> get_implementations(Guid repositoryId,string symbolKey,int depth=2,int limit=10,Guid? snapshotId=null,CancellationToken ct=default)
+        => Safe(()=>queries.Traverse(repositoryId,symbolKey,"implementations",depth,limit,snapshotId,ct));
+
+    [McpServerTool(Name="get_callers",ReadOnly=true,Destructive=false,OpenWorld=false,UseStructuredContent=true)]
+    [Description("Traverse explicit incoming CALLS edges only.")]
+    public Task<QueryResult<IReadOnlyList<ImpactHop>>> get_callers(Guid repositoryId,string symbolKey,int depth=2,int limit=10,Guid? snapshotId=null,CancellationToken ct=default)
+        => Safe(()=>queries.Traverse(repositoryId,symbolKey,"callers",depth,limit,snapshotId,ct));
+
+    [McpServerTool(Name="get_callees",ReadOnly=true,Destructive=false,OpenWorld=false,UseStructuredContent=true)]
+    [Description("Traverse explicit outgoing CALLS edges only.")]
+    public Task<QueryResult<IReadOnlyList<ImpactHop>>> get_callees(Guid repositoryId,string symbolKey,int depth=2,int limit=10,Guid? snapshotId=null,CancellationToken ct=default)
+        => Safe(()=>queries.Traverse(repositoryId,symbolKey,"callees",depth,limit,snapshotId,ct));
+
+    [McpServerTool(Name="analyze_impact",ReadOnly=true,Destructive=false,OpenWorld=false,UseStructuredContent=true)]
+    [Description("Bounded reverse traversal of explicit semantic relationships.")]
+    public Task<QueryResult<IReadOnlyList<ImpactHop>>> analyze_impact(Guid repositoryId,string symbolKey,int depth=2,int limit=10,Guid? snapshotId=null,CancellationToken ct=default)
+        => Safe(()=>queries.Traverse(repositoryId,symbolKey,"impact",depth,limit,snapshotId,ct));
+
+    [McpServerTool(Name="find_related_tests",ReadOnly=true,Destructive=false,OpenWorld=false,UseStructuredContent=true)]
+    [Description("Find candidate test paths by direct references and path naming, not runtime coverage.")]
+    public Task<QueryResult<IReadOnlyList<string>>> RelatedTests(Guid repositoryId,string symbolKey,int limit=20,Guid? snapshotId=null,CancellationToken ct=default)
+        => Safe(()=>queries.RelatedTests(repositoryId,symbolKey,limit,snapshotId,ct));
 }
