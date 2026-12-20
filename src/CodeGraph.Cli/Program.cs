@@ -7,7 +7,7 @@ using Npgsql;
 static void Print(object? value) => Console.WriteLine(JsonSerializer.Serialize(value, new JsonSerializerOptions { WriteIndented = true }));
 if (args.Length == 0 || args[0] is "-h" or "--help")
 {
-    Console.WriteLine("tcg migrate | repo add --path <root> | index --repo <uuid> --scip <file> | sync --repo <uuid> --scip <file> | freshness --repo <uuid> | status --repo <uuid> | symbols --repo <uuid> --query <text> | references --repo <uuid> --symbol <key>");
+    Console.WriteLine("tcg migrate | repo add --path <root> | index --repo <uuid> --scip <file> [--roslyn-manifest <json>] | sync --repo <uuid> --scip <file> [--roslyn-manifest <json>] | freshness --repo <uuid> | status --repo <uuid> | symbols --repo <uuid> --query <text> | references --repo <uuid> --symbol <key>");
     return 0;
 }
 using var cts = new CancellationTokenSource();
@@ -33,7 +33,7 @@ try
         case "index":
         case "sync":
             var registered = await store.GetRepositoryAsync(RepositoryId(),ct);
-            Print(await WorktreeRefresh.RunAsync(store, registered, Get("--scip"),ct)); break;
+            Print(await WorktreeRefresh.RunAsync(store, registered, Get("--scip"),ct,args.Contains("--roslyn-manifest")?Get("--roslyn-manifest"):null)); break;
         case "freshness":
             var repoForCheck=await store.GetRepositoryAsync(RepositoryId(),ct);
             var current=await store.StatusAsync(repoForCheck.Id,ct);

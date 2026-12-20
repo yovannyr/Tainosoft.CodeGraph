@@ -63,6 +63,18 @@ public sealed class RoslynFixtureTests
             var graph=await ScipImporter.ImportAsync(new Repository(Guid.NewGuid(),root),artifact);
             graph=RoslynEnricher.AddCalls(graph,consumer);
             var calls=graph.Relationships.Where(r=>r.Kind=="CALLS").ToArray();
+            var manifest=Path.Combine(root,"roslyn.json");
+            var paths=((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator).Distinct().Where(p=>p.EndsWith(".dll",StringComparison.OrdinalIgnoreCase)).ToArray();
+            await File.WriteAllTextAsync(manifest,System.Text.Json.JsonSerializer.Serialize(new[]{
+                new RoslynProject("Fixture.Core",["Calculator.cs"],paths),
+                new RoslynProject("Fixture.Consumer",["Feature.cs"],paths,["Fixture.Core"])}));
+            var original=await ScipImporter.ImportAsync(new Repository(graph.RepositoryId,root),artifact);
+            var enriched=await RoslynProjectManifest.EnrichAsync(original,new Repository(graph.RepositoryId,root),manifest);
+            Assert.Equal(calls.OrderBy(e=>e.To),enriched.Relationships.Where(r=>r.Kind=="CALLS").OrderBy(e=>e.To));
+            Assert.Contains("manifest:",enriched.Analyzer);
+            await File.AppendAllTextAsync(Path.Combine(root,"Feature.cs"),"// changed");
+            await Assert.ThrowsAsync<InvalidDataException>(()=>RoslynProjectManifest.EnrichAsync(original,new Repository(graph.RepositoryId,root),manifest));
+            await File.WriteAllTextAsync(Path.Combine(root,"Feature.cs"),trees[1].ToString());
             Assert.Equal(2,calls.Length);
             var overloads=graph.Symbols.Where(s=>s.Key.Contains("Fixture.Core.Calculator.Add(")).ToArray();
             Assert.Equal(2,overloads.Length);
