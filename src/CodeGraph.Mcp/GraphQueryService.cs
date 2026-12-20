@@ -147,10 +147,11 @@ public sealed class GraphQueryService(ICodeGraphStore store, RepositoryAllowlist
         var (roots,truncated)=await Seeds(repo,state.SnapshotId,key,keys,paths,ct);
         var impacted=await Impact(repo,key,keys,paths,2,20,state.SnapshotId,ct);
         truncated|=impacted.Truncated;
-        var candidates=roots.Select(r=>new ImpactHop(r,0,[])).Concat(impacted.Results??[]).DistinctBy(x=>x.SymbolKey).Take(20);
+        var candidates=roots.Select(r=>new ImpactHop(r,0,[])).Concat(impacted.Results??[]).DistinctBy(x=>x.SymbolKey).ToArray();
+        truncated|=candidates.Length>20;
         limit=Limit(limit);
         var results=new Dictionary<string,TestCandidate>(StringComparer.Ordinal);
-        foreach(var candidate in candidates)
+        foreach(var candidate in candidates.Take(20))
         {
             var refs=await store.FindOccurrencesAtAsync(repo,state.SnapshotId,candidate.SymbolKey,false,21,ct);
             truncated|=refs.Count>20;
