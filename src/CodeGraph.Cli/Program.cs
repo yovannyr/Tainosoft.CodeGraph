@@ -7,7 +7,7 @@ using Npgsql;
 static void Print(object? value) => Console.WriteLine(JsonSerializer.Serialize(value, new JsonSerializerOptions { WriteIndented = true }));
 if (args.Length == 0 || args[0] is "-h" or "--help")
 {
-    Console.WriteLine("tcg migrate | repo add --path <root> | index --repo <uuid> --scip <file> [--roslyn-manifest <json>] | sync --repo <uuid> --scip <file> [--roslyn-manifest <json>] | freshness --repo <uuid> | status --repo <uuid> | symbols --repo <uuid> --query <text> | references --repo <uuid> --symbol <key>");
+    Console.WriteLine("tcg verify-artifact --path <root> --scip <file> --expect <json> | migrate | repo add --path <root> | index --repo <uuid> --scip <file> [--roslyn-manifest <json>] | sync --repo <uuid> --scip <file> [--roslyn-manifest <json>] | freshness --repo <uuid> | status --repo <uuid> | symbols --repo <uuid> --query <text> | references --repo <uuid> --symbol <key>");
     return 0;
 }
 using var cts = new CancellationTokenSource();
@@ -22,6 +22,23 @@ string Get(string option)
 Guid RepositoryId() => Guid.Parse(Get("--repo"));
 try
 {
+    if(args[0]=="verify-artifact")
+    {
+        var root=Path.TrimEndingDirectorySeparator(Path.GetFullPath(Get("--path")));
+        var manifest=await WorktreeRefresh.CaptureAsync(root,ct);
+        var paths=manifest.Files.Where(f=>f.Sha256!=null).Select(f=>f.Path).ToHashSet(StringComparer.Ordinal);
+        var graph=await ScipImporter.ImportAsync(new CodeGraph.Domain.Repository(Guid.NewGuid(),root),Get("--scip"),ct,paths);
+        var expectedFile=Get("--expect");
+        if(new FileInfo(expectedFile).Length>1024*1024)throw new InvalidDataException("Expected facts file exceeds 1 MiB.");
+        var groups=JsonSerializer.Deserialize<ExpectedSymbolGroup[]>(await File.ReadAllTextAsync(expectedFile,ct),new JsonSerializerOptions{PropertyNameCaseInsensitive=true})
+            ??throw new InvalidDataException("Missing expected facts.");
+        var evidence=ArtifactVerifier.Verify(graph,groups);
+        var after=await WorktreeRefresh.CaptureAsync(root,ct);
+        if(manifest.Fingerprint!=after.Fingerprint)throw new InvalidOperationException("Worktree changed during verification.");
+        var passed=evidence.All(x=>x.Passed);
+        Print(new{passed,graph.Analyzer,graph.ArtifactSha256,manifest.Commit,manifest.Fingerprint,groups=evidence,warning="Verifies declared positions only; not complete artifact correctness."});
+        return passed?0:2;
+    }
     var connection = Environment.GetEnvironmentVariable("TCG_CONNECTION_STRING") ?? throw new InvalidOperationException("Set TCG_CONNECTION_STRING.");
     await using var source = NpgsqlDataSource.Create(connection);
     var store = new PostgresGraphStore(source);

@@ -1,0 +1,37 @@
+using CodeGraph.Domain;
+namespace CodeGraph.Indexing.Scip;
+
+public sealed record ExpectedOccurrence(string Path,SourceRange Range,bool Definition);
+public sealed record ExpectedSymbolGroup(string Name,ExpectedOccurrence[] Occurrences);
+public sealed record ArtifactVerification(string Name,bool Passed,string? SymbolKey,string? Error);
+
+/// <summary>Compare independently specified source positions with semantic symbol identity.</summary>
+public static class ArtifactVerifier
+{
+    public static IReadOnlyList<ArtifactVerification> Verify(GraphSnapshot graph,IReadOnlyList<ExpectedSymbolGroup> groups)
+    {
+        if(groups.Count is <1 or >1000)throw new InvalidDataException("Supply 1–1000 expected symbol groups.");
+        var lookup=graph.Occurrences.ToLookup(o=>(o.Path,o.Range,o.IsDefinition));
+        var used=new HashSet<string>(StringComparer.Ordinal);
+        var names=new HashSet<string>(StringComparer.Ordinal);
+        var results=new List<ArtifactVerification>();
+        foreach(var group in groups)
+        {
+            if(string.IsNullOrWhiteSpace(group.Name)||!names.Add(group.Name)||group.Occurrences is null||group.Occurrences.Length is <1 or >1000
+                ||!group.Occurrences.Any(o=>o.Definition))throw new InvalidDataException("Every unique group must contain a definition.");
+            HashSet<string>? common=null;
+            foreach(var expected in group.Occurrences)
+            {
+                var actual=lookup[(expected.Path,expected.Range,expected.Definition)].Select(o=>o.SymbolKey);
+                if(common is null)common=actual.ToHashSet(StringComparer.Ordinal);else common.IntersectWith(actual);
+            }
+            if(common?.Count!=1)results.Add(new(group.Name,false,null,"Expected positions do not resolve to exactly one common symbol."));
+            else {
+                var key=common.Single();
+                var unique=used.Add(key);
+                results.Add(new(group.Name,unique,key,unique?null:"Distinct expected groups resolve to the same symbol."));
+            }
+        }
+        return results;
+    }
+}

@@ -1,0 +1,26 @@
+# Verify an externally generated SCIP artifact (no database or compiler execution)
+
+Use a reviewed, trusted toolchain outside the server to produce a SCIP artifact
+for the exact registered Git worktree root. The CLI will not install or run
+scip-dotnet or rust-analyzer.
+
+```sh
+dotnet run --project src/CodeGraph.Cli -- verify-artifact --path /trusted/git/worktree --scip /trusted/index.scip --expect /trusted/expected.json
+```
+
+The expectation JSON contains independently established groups of definition and
+reference positions (zero-based UTF-16, half-open). Each group must resolve to
+one common exact SCIP symbol key, and different groups must use different keys.
+Review the expected coordinates independently; the verifier does not guess
+overload identity from names. Exit 0 means declared facts match, 2 means a
+declared fact failed, 1 means an invalid input or import error.
+The output includes artifact hash, Git commit and manifest fingerprint.
+
+Example expectations for the C# fixture: `fixtures/dotnet/expected-scip.json`.
+These paths are relative to the fixture root when checked out as a standalone
+Git worktree; for a repository-root artifact prefix every path with
+`fixtures/dotnet/`. Generate the artifact from that same root.
+The fixture checks the two Calculator.Add overloads, including a reference
+after an emoji. This tests exact declared facts only, not completeness.
+No external compatibility acceptance is claimed until a real tool-generated
+artifact passes independent verification.
