@@ -16,19 +16,48 @@ public static class RoslynEnricher
         var positions=graph.Occurrences.GroupBy(o=>(o.Path,o.Range,o.IsDefinition))
             .ToDictionary(g=>g.Key,g=>g.Select(o=>o.SymbolKey).Distinct(StringComparer.Ordinal).Take(2).ToArray());
         var docs=graph.Documents.ToDictionary(d=>d.Path,StringComparer.Ordinal);
+        var verifiedTrees=new Dictionary<SyntaxTree,bool>();
+        bool Matches(SyntaxTree tree)
+        {
+            if(verifiedTrees.TryGetValue(tree,out var match))return match;
+            match=docs.TryGetValue(tree.FilePath,out var document)&&Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(tree.GetText(ct).ToString()))).Equals(document.Sha256,StringComparison.OrdinalIgnoreCase);
+            verifiedTrees.Add(tree,match);
+            return match;
+        }
+        string? Key(SyntaxToken token,bool definition)
+        {
+            var tree=token.SyntaxTree;
+            if(tree is null||!Matches(tree))return null;
+            var span=tree.GetLineSpan(token.Span,ct);
+            var range=new SourceRange(span.StartLinePosition.Line,span.StartLinePosition.Character,span.EndLinePosition.Line,span.EndLinePosition.Character);
+            return positions.TryGetValue((tree.FilePath,range,definition),out var keys)&&keys.Length==1?keys[0]:null;
+        }
+        string? DeclarationKey(IMethodSymbol method)
+        {
+            var keys=method.OriginalDefinition.DeclaringSyntaxReferences.Select(r=>r.GetSyntax(ct))
+                .OfType<MethodDeclarationSyntax>().Select(m=>Key(m.Identifier,true)).Where(k=>k is not null).Distinct(StringComparer.Ordinal).Take(2).ToArray();
+            return keys.Length==1?keys[0]:null;
+        }
         foreach(var tree in compilation.SyntaxTrees)
         {
             ct.ThrowIfCancellationRequested();
-            if(!docs.TryGetValue(tree.FilePath,out var document))continue;
-            // Accept only exact UTF-8 bytes represented by the supplied compilation.
-            var hash=Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(tree.GetText(ct).ToString())));
-            if(!hash.Equals(document.Sha256,StringComparison.OrdinalIgnoreCase))continue;
+            if(!Matches(tree))continue;
             var model=compilation.GetSemanticModel(tree);
-            string? Key(SyntaxToken token,bool definition)
+            foreach(var declaration in tree.GetRoot(ct).DescendantNodes().OfType<MethodDeclarationSyntax>())
             {
-                var span=tree.GetLineSpan(token.Span,ct);
-                var range=new SourceRange(span.StartLinePosition.Line,span.StartLinePosition.Character,span.EndLinePosition.Line,span.EndLinePosition.Character);
-                return positions.TryGetValue((tree.FilePath,range,definition),out var keys)&&keys.Length==1?keys[0]:null;
+                ct.ThrowIfCancellationRequested();
+                if(model.GetDeclaredSymbol(declaration,ct) is not IMethodSymbol method||Key(declaration.Identifier,true) is not { } from)continue;
+                void Add(IMethodSymbol target,string kind)
+                {
+                    if(DeclarationKey(target) is { } to&&from!=to)relationships.Add(new(from,to,kind));
+                }
+                if(method.OverriddenMethod is { } overridden)Add(overridden,"OVERRIDES");
+                foreach(var target in method.ExplicitInterfaceImplementations)Add(target,"IMPLEMENTS");
+                foreach(var iface in method.ContainingType.AllInterfaces)
+                foreach(var target in iface.GetMembers(method.Name).OfType<IMethodSymbol>())
+                    if(method.ContainingType.FindImplementationForInterfaceMember(target) is IMethodSymbol implementation
+                       &&SymbolEqualityComparer.Default.Equals(implementation.OriginalDefinition,method.OriginalDefinition))
+                        Add(target,"IMPLEMENTS");
             }
             foreach(var call in tree.GetRoot(ct).DescendantNodes().OfType<InvocationExpressionSyntax>())
             {
@@ -42,23 +71,10 @@ public static class RoslynEnricher
                 if(from is null||to is null)continue;
                 // When the callee declaration is available in this compilation, cross-check its exact
                 // SCIP definition key. Mismatching semantic bindings must not become call edges.
-                var declarations=callee.OriginalDefinition.DeclaringSyntaxReferences;
-                if(declarations.Length>0)
-                {
-                    var verified=false;
-                    foreach(var reference in declarations)
-                    {
-                        if(reference.GetSyntax(ct) is not MethodDeclarationSyntax target)continue;
-                        var span=target.SyntaxTree.GetLineSpan(target.Identifier.Span,ct);
-                        var range=new SourceRange(span.StartLinePosition.Line,span.StartLinePosition.Character,span.EndLinePosition.Line,span.EndLinePosition.Character);
-                        if(positions.TryGetValue((target.SyntaxTree.FilePath,range,true),out var targetKeys)&&targetKeys.Length==1&&targetKeys[0]==to)
-                            verified=true;
-                    }
-                    if(!verified)continue;
-                }
+                if(callee.OriginalDefinition.DeclaringSyntaxReferences.Length>0&&DeclarationKey(callee)!=to)continue;
                 relationships.Add(new(from,to,"CALLS"));
             }
         }
-        return graph with {Relationships=relationships.ToArray(),Analyzer=graph.Analyzer+" + Roslyn static calls"};
+        return graph with {Relationships=relationships.ToArray(),Analyzer=graph.Analyzer+" + Roslyn static semantic relationships"};
     }
 }
