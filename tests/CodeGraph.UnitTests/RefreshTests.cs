@@ -57,6 +57,12 @@ public sealed class GitManifestTests
             Assert.Equal(new[]{"A.cs","rust-toolchain"},diff.Modified);
             Assert.Equal(new[]{"B.cs"},diff.Deleted);
             Assert.Equal(second.Fingerprint,(await CodeGraph.Cli.WorktreeRefresh.CaptureAsync(root,default)).Fingerprint);
-        } finally {Directory.Delete(root,true);}
+        } finally {
+            // Git object files can be read-only on Windows, even in a disposable fixture.
+            if(OperatingSystem.IsWindows())
+                foreach(var file in Directory.EnumerateFiles(root,"*",SearchOption.AllDirectories))
+                    File.SetAttributes(file,FileAttributes.Normal);
+            Directory.Delete(root,true);
+        }
     }
 }
