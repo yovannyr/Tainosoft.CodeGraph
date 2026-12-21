@@ -2,7 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 
-namespace CodeGraph.Storage.Postgres;
+namespace CodeGraph.Application;
 
 /// <summary>Versioned, deterministic semantic fingerprints; source hashes alone are insufficient.</summary>
 public static class FactBuckets

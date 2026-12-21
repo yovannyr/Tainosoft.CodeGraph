@@ -81,7 +81,7 @@ internal sealed class McpSession : IAsyncDisposable
     private readonly CancellationTokenSource timeout=new(TimeSpan.FromSeconds(30));
     private int id;
     private McpSession(Process p){process=p;errors=p.StandardError.ReadToEndAsync();}
-    public static async Task<McpSession> Start(Guid repo,string connection)
+    public static async Task<McpSession> Start(Guid repo,string? connection,string? tursoPath=null)
     {
         var dir=AppContext.BaseDirectory;
         var testAssembly=typeof(McpTests).Assembly.GetName().Name!;
@@ -89,7 +89,10 @@ internal sealed class McpSession : IAsyncDisposable
             RedirectStandardInput=true,RedirectStandardOutput=true,RedirectStandardError=true,UseShellExecute=false,CreateNoWindow=true};
         // Use the test dependency graph, which includes the referenced host and all dependencies.
         foreach(var arg in new[]{"exec","--runtimeconfig",Path.Combine(dir,testAssembly+".runtimeconfig.json"),"--depsfile",Path.Combine(dir,testAssembly+".deps.json"),Path.Combine(dir,"CodeGraph.Mcp.dll")}) start.ArgumentList.Add(arg);
-        start.Environment["TCG_CONNECTION_STRING"]=connection;
+        start.Environment.Remove("TCG_CONNECTION_STRING");
+        start.Environment.Remove("TCG_TURSO_PATH");
+        if(connection!=null) start.Environment["TCG_CONNECTION_STRING"]=connection;
+        if(tursoPath!=null) start.Environment["TCG_TURSO_PATH"]=tursoPath;
         start.Environment["TCG_MCP_REPOSITORIES"]=repo.ToString();
         var session=new McpSession(Process.Start(start)??throw new InvalidOperationException("Failed to start MCP process."));
         try {

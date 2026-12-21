@@ -2,7 +2,7 @@
   <PropertyGroup><TargetFramework>net11.0</TargetFramework><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable></PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../CodeGraph.Mcp/CodeGraph.Mcp.csproj" />
-    <ProjectReference Include="../CodeGraph.Storage.Postgres/CodeGraph.Storage.Postgres.csproj" />
+    <ProjectReference Include="../CodeGraph.Storage/CodeGraph.Storage.csproj" />
     <PackageReference Include="ModelContextProtocol.AspNetCore" />
   </ItemGroup>
 </Project>

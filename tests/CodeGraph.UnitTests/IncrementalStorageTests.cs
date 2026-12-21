@@ -10,7 +10,21 @@ public sealed class IncrementalStorageTests
     public async Task ReusesOnlyEqualSemanticFactsAndPreservesHistory()
     {
         await using var source=NpgsqlDataSource.Create(Environment.GetEnvironmentVariable("TCG_TEST_CONNECTION_STRING")!);
-        var store=new PostgresGraphStore(source);var ct=CancellationToken.None;
+        await Verify(new PostgresGraphStore(source));
+    }
+
+    [Fact]
+    public async Task TursoReusesOnlyEqualSemanticFactsAndPreservesHistory()
+    {
+        var dir = Directory.CreateTempSubdirectory();
+        try { await Verify(new CodeGraph.Storage.Turso.TursoGraphStore(Path.Combine(dir.FullName,"graph.db"))); }
+        finally { dir.Delete(true); }
+    }
+
+    private static async Task Verify(CodeGraph.Application.ICodeGraphStore store)
+    {
+        var ct=CancellationToken.None;
+        await store.MigrateAsync(ct);
         await store.MigrateAsync(ct);
         var root=Path.Combine(Path.GetTempPath(),"tcg-incremental-"+Guid.NewGuid());Directory.CreateDirectory(root);
         try {

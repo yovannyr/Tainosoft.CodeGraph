@@ -10,7 +10,7 @@ Nicht-Ziele des MVP: eigene Programmiersprachen-Compiler, generative KI, Embeddi
 ## 2. Architekturentscheidungen (vorgeschlagen)
 - C#/.NET 11, sofern kompatible stabile Toolchain und Pakete vorhanden; andernfalls dokumentierter Fallback auf unterstütztes .NET.
 - ASP.NET Core für HTTP-Host; offizielles C# MCP SDK; stdio als erster Transport, Streamable HTTP später. CLI für autorisierte Indexverwaltung.
-- PostgreSQL über Npgsql; relationale Knoten/Kanten, B-Tree und Textsuche, rekursive CTE mit Tiefe/Limit. Kein Neo4j/pgvector im MVP. SQLite erst als separater späterer Speicheradapter.
+- PostgreSQL über Npgsql; relationale Knoten/Kanten, B-Tree und Textsuche, rekursive CTE mit Tiefe/Limit. Kein Neo4j/pgvector im MVP. Turso Embedded als lokaler Dateispeicher über denselben ICodeGraphStore-Vertrag, ohne Cloud-Synchronisierung.
 - SCIP (Protobuf) als neutrales Importformat. C#: scip-dotnet (Roslyn-basiert). Rust: rust-analyzer SCIP. C#-spezifische semantische Ergänzungen mittels Roslyn IOperation und SymbolFinder, um echte Aufrufkanten zu unterscheiden. Rust-Ergänzungen erst nach Machbarkeitsprüfung. SCIP-Referenz ist NICHT automatisch ein Methodenaufruf.
 - Clean Architecture, Domain unabhängig von Datenbank und MCP. Tests, Docker Compose für PostgreSQL; CI unter Linux und Windows; macOS-Smoke-Test sofern Runner vorhanden.
 - Kein Fork von SpannerCG erforderlich. Code möglichst eigenständig; bei Wiederverwendung explizit Lizenz und Hinweise prüfen.

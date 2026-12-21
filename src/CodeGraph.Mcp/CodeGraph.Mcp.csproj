@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <ItemGroup>
-    <ProjectReference Include="..\CodeGraph.Storage.Postgres\CodeGraph.Storage.Postgres.csproj" />
+    <ProjectReference Include="..\CodeGraph.Storage\CodeGraph.Storage.csproj" />
     <ProjectReference Include="..\CodeGraph.Indexing.Scip\CodeGraph.Indexing.Scip.csproj" />
   </ItemGroup>
 

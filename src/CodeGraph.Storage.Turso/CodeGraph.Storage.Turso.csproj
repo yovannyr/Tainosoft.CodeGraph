@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../CodeGraph.Application/CodeGraph.Application.csproj" />
+    <PackageReference Include="Turso.Data.Sqlite.Provider" />
+  </ItemGroup>
+</Project>

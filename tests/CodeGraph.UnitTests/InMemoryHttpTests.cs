@@ -17,8 +17,30 @@ public sealed class InMemoryHttpTests
     [Fact]
     public async Task StreamableHttpAndRestRequireTokenAndEnforceScope()
     {
-        var repo=Guid.NewGuid();var denied=Guid.NewGuid();var token=Guid.NewGuid().ToString("N")+Guid.NewGuid().ToString("N");
-        var store=new StubStore(repo);
+        var repo=Guid.NewGuid();
+        var stub=new StubStore(repo);
+        await Verify(repo,stub,stub.Snapshot.SnapshotId);
+    }
+
+    [Fact]
+    public async Task TursoSupportsStreamableHttpAndRest()
+    {
+        var dir = Directory.CreateTempSubdirectory();
+        try
+        {
+            var store = new CodeGraph.Storage.Turso.TursoGraphStore(Path.Combine(dir.FullName,"graph.db"));
+            await store.MigrateAsync(default);
+            var repo = await store.RegisterAsync(dir.FullName,default);
+            var snapshot = Guid.NewGuid();
+            await store.PublishAsync(new(snapshot,repo.Id,"abc","test","def",[],[],[],[]),default);
+            await Verify(repo.Id,store,snapshot);
+        }
+        finally { dir.Delete(true); }
+    }
+
+    private static async Task Verify(Guid repo, ICodeGraphStore store, Guid snapshot)
+    {
+        var denied=Guid.NewGuid();var token=Guid.NewGuid().ToString("N")+Guid.NewGuid().ToString("N");
         var builder=WebApplication.CreateBuilder();
         builder.WebHost.UseTestServer();
         builder.Services.AddSingleton<ICodeGraphStore>(store);
@@ -39,7 +61,7 @@ public sealed class InMemoryHttpTests
         client.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",token);
         using(var forbidden=await client.GetAsync($"/api/repositories/{denied}/status",ct))
             Assert.Equal(HttpStatusCode.Forbidden,forbidden.StatusCode);
-        Assert.Equal(0,store.Reads);
+        if (store is StubStore counter) Assert.Equal(0,counter.Reads);
         using(var allowed=await client.GetAsync($"/api/repositories/{repo}/status",ct))
         {
             Assert.Equal(HttpStatusCode.OK,allowed.StatusCode);
@@ -62,13 +84,14 @@ public sealed class InMemoryHttpTests
         client.DefaultRequestHeaders.Add("MCP-Protocol-Version","2025-11-25");
         var list=await Rpc(new{jsonrpc="2.0",id=2,method="tools/list",@params=new{}});
         Assert.Contains("index_status",list);
-        var reads=store.Reads;
+        var stub=store as StubStore;
+        var reads=stub?.Reads;
         var rejection=await Rpc(new{jsonrpc="2.0",id=3,method="tools/call",@params=new{name="index_status",arguments=new{repositoryId=denied}}});
         Assert.Contains("unauthorized",rejection);
-        Assert.Equal(reads,store.Reads);
+        Assert.Equal(reads,stub?.Reads);
         var success=await Rpc(new{jsonrpc="2.0",id=4,method="tools/call",@params=new{name="index_status",arguments=new{repositoryId=repo}}});
-        Assert.Contains(store.Snapshot.SnapshotId.ToString(),success,StringComparison.OrdinalIgnoreCase);
-        Assert.Equal(reads+1,store.Reads);
+        Assert.Contains(snapshot.ToString(),success,StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(reads+1,stub?.Reads);
     }
     private sealed class StubStore(Guid allowed):ICodeGraphStore
     {

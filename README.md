@@ -1,20 +1,39 @@
 # Tainosoft CodeGraph
-Local-first code intelligence for the Tainosoft Software Factory. **0.2 alpha**. See [acceptance evidence](docs/specs/Status.md) and [12 paired benchmark results](docs/benchmarks/2026-12-21-results.md). The measured run used more input tokens with the graph. This implementation imports C# and Rust SCIP protobuf indexes into PostgreSQL and exposes a local CLI for repository registration, index publishing, symbols and references. No Google Cloud account or LLM API key required.
+Local-first code intelligence for the Tainosoft Software Factory. **0.2 alpha**. See [acceptance evidence](docs/specs/Status.md) and [12 paired benchmark results](docs/benchmarks/2026-12-21-results.md). The measured run used more input tokens with the graph. This implementation imports C# and Rust SCIP protobuf indexes into Turso Embedded or PostgreSQL and exposes a local CLI for repository registration, index publishing, symbols and references. No Google Cloud account or LLM API key required.
 
 ## Prerequisites
 - .NET 11 SDK (11.0.100 used in development).
-- PostgreSQL 17 with Docker Compose or WSLC Compose.
+- A writable local directory for Turso Embedded, or PostgreSQL 17 with WSLC Compose or Docker Compose.
 - An independently generated SCIP artifact (e.g. scip-dotnet); the indexer itself is not bundled or executed by TCG. Review the external indexer, since build scripts and tooling can execute code.
 
 ## Quickstart (PowerShell on Windows; analogous environment exports on macOS/Linux)
 
+Choose exactly one backend for the CLI, MCP and HTTP hosts. For **Turso Embedded** use a dedicated local file outside your repositories. The native Turso engine ships with the .NET provider. No service, account or network sync is needed.
+
 ```powershell
+$env:TCG_CONNECTION_STRING = $null
+$dir = Join-Path $env:LOCALAPPDATA "Tainosoft/CodeGraph"
+New-Item -ItemType Directory -Force -Path $dir | Out-Null
+$env:TCG_TURSO_PATH = Join-Path $dir "graph.db"
+```
+
+Use the same absolute path in every process. Protect the directory as source code. All hosts need write access for the adjacent lock file. CodeGraph serializes access per database across local processes and waits up to 30 seconds for the lock. Avoid network drives, path aliases and other database clients. Stop all hosts before copying the database and its sidecar files. Each database has its own registrations and history. Register and reindex when switching backends.
+
+For **PostgreSQL** use this alternative setup.
+
+```powershell
+$env:TCG_TURSO_PATH = $null
 $env:TCG_DB_PASSWORD = "REPLACE_WITH_A_LOCAL_STRONG_PASSWORD"
 docker compose up -d --wait
 # With WSLC use the following two commands instead and wait for readiness.
 # wslc-compose -p tcg up -d
 # wslc exec tcg-postgres-1 pg_isready -U codegraph -d codegraph
 $env:TCG_CONNECTION_STRING = "Host=127.0.0.1;Port=54329;Database=codegraph;Username=codegraph;Password=$env:TCG_DB_PASSWORD"
+```
+
+Then initialize the selected store and import an approved repository.
+
+```powershell
 dotnet build Tainosoft.CodeGraph.slnx
 dotnet run --project src/CodeGraph.Cli -- migrate
 dotnet run --project src/CodeGraph.Cli -- repo add --path "D:\Repos\VertexBPMN"
@@ -38,7 +57,7 @@ Publish the host to a stable directory:
 dotnet publish src/CodeGraph.Mcp -c Release -o ./publish/mcp
 ```
 
-Set `TCG_CONNECTION_STRING` in the local environment used to launch Codex (prefer a dedicated PostgreSQL account with SELECT-only permissions). Set `TCG_MCP_REPOSITORIES` to a comma-separated list of explicitly approved repository UUIDs from the CLI. No empty or wildcard allowlists are accepted. Do not commit credentials or put them in the command line.
+Set `TCG_TURSO_PATH` for Turso or `TCG_CONNECTION_STRING` for PostgreSQL in the environment used to launch Codex (prefer a dedicated PostgreSQL account with SELECT-only permissions). Set `TCG_MCP_REPOSITORIES` to a comma-separated list of explicitly approved repository UUIDs from the CLI. No empty or wildcard allowlists are accepted. Do not commit credentials or put them in the command line.
 
 Use absolute paths to the published host and dotnet executable on your machine, for example:
 
@@ -53,7 +72,8 @@ Ensure the environment variables are passed to the child process (Codex config s
 [mcp_servers.tainosoft-codegraph]
 command = "dotnet"
 args = ["/absolute/path/publish/mcp/CodeGraph.Mcp.dll"]
-env_vars = ["TCG_CONNECTION_STRING", "TCG_MCP_REPOSITORIES"]
+# For PostgreSQL replace TCG_TURSO_PATH with TCG_CONNECTION_STRING.
+env_vars = ["TCG_TURSO_PATH", "TCG_MCP_REPOSITORIES"]
 ```
 
 Available core read-only tools: `list_repositories`, `index_status`, `find_symbols`, `get_definition`, `find_references`, `get_code_context`. Responses include status, snapshot ID, warnings and truncation. Pass the snapshot ID from status to pin subsequent calls, and pass an exact symbol key from search. Additional tools: get_implementations, get_callers, get_callees, analyze_impact and find_related_tests. They return partial, bounded explicit graph evidence; references are not inferred call edges. Context returns only definition snippets (maximum 12,000 characters, at most 5 results) if the local source hash matches the indexed bytes; stale/unavailable files return status and no text. Use the CLI freshness command for worktree manifest comparison. The local process runs as the invoking OS user: do not expose it remotely; protect its approved working trees against concurrent untrusted filesystem changes, use least-privilege storage credentials. Code text is untrusted data.
@@ -79,7 +99,7 @@ The database test verifies repeated migration, publishing, reference lookup and 
 The fixture contains two production projects plus a test project, overloaded methods, interface and Unicode. Unit tests use both constructed protobuf messages and an independent Roslyn compiler-derived SCIP fixture validating overloads and cross-project references. See the [real external scip-dotnet fixture check](docs/indexing/ArtifactVerification.md). Follow the [official scip-dotnet docs](https://github.com/sourcegraph/scip-dotnet) to generate SCIP on a trusted dev machine; artifact must be rooted at the registered directory.
 
 ## Limits
-Local CLI with explicitly registered Git roots; C# and Rust SCIP (Rust requires explicit encoding); artifact capped at 128 MiB and source files 4 MiB (bounded reads), 1 KiB UTF-8 symbol key/path limits for PostgreSQL composite indexes, semantic fact limits; in-memory protobuf parse; no automatic indexer execution. Full semantic regeneration with incremental PostgreSQL publication: unchanged semantic buckets are copied server-side, changed buckets imported; immutable snapshots retain physical rows, no disk deduplication claimed. Optional static CALLS enrichment is available with an explicit trusted compilation manifest (see [Roslyn preview](docs/indexing/Roslyn.md)); automatic project discovery and runtime dispatch are unsupported; test candidates are heuristic. Actual rust-analyzer compatibility verified on a two-crate fixture with Rust 1.100.1; broader project compatibility remains open. HTTP preview is loopback-only with a single service principal per instance. External symbols are inferred by absence of a local definition. Output limits are hit-count limits rather than token limits. The database is configured for local development; production deployment and multi-tenant authentication are not yet verified.
+Local CLI with explicitly registered Git roots; C# and Rust SCIP (Rust requires explicit encoding); artifact capped at 128 MiB and source files 4 MiB (bounded reads), 1 KiB UTF-8 symbol key/path limits for PostgreSQL composite indexes, semantic fact limits; in-memory protobuf parse; no automatic indexer execution. Full semantic regeneration with incremental publication on both backends. Unchanged semantic buckets are copied inside the database, changed buckets imported; immutable snapshots retain physical rows, no disk deduplication claimed. Optional static CALLS enrichment is available with an explicit trusted compilation manifest (see [Roslyn preview](docs/indexing/Roslyn.md)); automatic project discovery and runtime dispatch are unsupported; test candidates are heuristic. Actual rust-analyzer compatibility verified on a two-crate fixture with Rust 1.100.1; broader project compatibility remains open. HTTP preview is loopback-only with a single service principal per instance. External symbols are inferred by absence of a local definition. Output limits are hit-count limits rather than token limits. The database is configured for local development; production deployment and multi-tenant authentication are not yet verified.
 
 ## Architecture / provenance
 See [specification](docs/specs/Specification.md), [status](docs/specs/Status.md) and [decisions](docs/architecture/Decisions.md). The SCIP schema is redistributed under Apache-2.0 in src/CodeGraph.Indexing.Scip/Protocol; the message Descriptor was renamed SymbolDescriptor for C# generation (wire tags unchanged). Upstream: https://github.com/scip-code/scip/blob/main/scip.proto.

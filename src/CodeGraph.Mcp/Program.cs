@@ -1,23 +1,20 @@
 using CodeGraph.Application;
 using CodeGraph.Mcp;
-using CodeGraph.Storage.Postgres;
+using CodeGraph.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using ModelContextProtocol.Server;
-using Npgsql;
 
 try
 {
-    var connection = Environment.GetEnvironmentVariable("TCG_CONNECTION_STRING");
-    if (string.IsNullOrWhiteSpace(connection)) throw new InvalidOperationException("Set TCG_CONNECTION_STRING.");
     var allowed = RepositoryAllowlist.Parse(Environment.GetEnvironmentVariable("TCG_MCP_REPOSITORIES"));
     var builder = Host.CreateApplicationBuilder(args);
     builder.Logging.ClearProviders();
     builder.Logging.AddConsole(options => options.LogToStandardErrorThreshold = LogLevel.Trace);
     builder.Services.AddSingleton(allowed);
-    builder.Services.AddSingleton(_ => NpgsqlDataSource.Create(connection));
-    builder.Services.AddSingleton<ICodeGraphStore,PostgresGraphStore>();
+    await using var storage = GraphStorage.Open();
+    builder.Services.AddSingleton(storage.Store);
     builder.Services.AddSingleton<GraphQueryService>();
     builder.Services.AddMcpServer(options =>
     {
