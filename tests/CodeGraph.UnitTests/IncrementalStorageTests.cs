@@ -3,6 +3,7 @@ using CodeGraph.Mcp;
 using CodeGraph.Storage.Postgres;
 using Npgsql;
 namespace CodeGraph.UnitTests;
+[Collection("PostgreSQL schema")]
 public sealed class IncrementalStorageTests
 {
     [PgFact]
