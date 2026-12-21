@@ -202,6 +202,12 @@ public sealed class TursoGraphStore : ICodeGraphStore
     private Task<IReadOnlyList<T>> Read<T>(Guid repo, Guid? snapshot, CancellationToken ct, Func<Session,string,IReadOnlyList<T>> query)
         => Run<IReadOnlyList<T>>(ct, db => Resolve(db,repo,snapshot) is string sid ? query(db,sid) : []);
 
+    public Task<IReadOnlyList<DocumentFact>> DocumentsAtAsync(Guid repo, Guid snapshot, int limit, CancellationToken ct)
+        => Read(repo, snapshot, ct, (db, sid) => db.Query(
+            "SELECT path,lang,sha,size,encoding FROM tcg_doc WHERE sid=$p0 ORDER BY path LIMIT $p1",
+            r => new DocumentFact(r.GetString(0), r.GetString(1), r.GetString(2), r.GetInt64(3), r.GetString(4)),
+            sid, Math.Clamp(limit, 1, 5000)));
+
     public Task<IReadOnlyList<SymbolHit>> FindSymbolsAsync(Guid repo,string query,int limit,CancellationToken ct)
         => Symbols(repo,null,query,limit,ct);
     public Task<IReadOnlyList<SymbolHit>> FindSymbolsAtAsync(Guid repo,Guid snapshot,string query,int limit,CancellationToken ct)

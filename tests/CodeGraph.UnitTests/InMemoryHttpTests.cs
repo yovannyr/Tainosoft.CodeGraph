@@ -99,6 +99,7 @@ public sealed class InMemoryHttpTests
         public SnapshotStatus Snapshot {get;}=new(Guid.NewGuid(),"fixture","test",DateTime.UtcNow,1,1,1);
         public Task<SnapshotStatus?> StatusAsync(Guid id,CancellationToken ct){Reads++;if(id!=allowed)throw new InvalidOperationException("ACL bypass");return Task.FromResult<SnapshotStatus?>(Snapshot);}
         public Task<SnapshotStatus?> SnapshotAsync(Guid id,Guid snapshot,CancellationToken ct)=>StatusAsync(id,ct);
+        public Task<IReadOnlyList<DocumentFact>> DocumentsAtAsync(Guid repo,Guid snapshot,int limit,CancellationToken ct)=>throw new NotSupportedException();
         public Task MigrateAsync(CancellationToken ct)=>throw new NotSupportedException();
         public Task<Repository> RegisterAsync(string root,CancellationToken ct)=>throw new NotSupportedException();
         public Task<Repository> GetRepositoryAsync(Guid id,CancellationToken ct)=>throw new NotSupportedException();

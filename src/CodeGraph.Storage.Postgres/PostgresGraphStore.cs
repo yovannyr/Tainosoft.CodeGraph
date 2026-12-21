@@ -136,6 +136,21 @@ public sealed class PostgresGraphStore(NpgsqlDataSource dataSource) : ICodeGraph
         await using var cmd=Command(c,"SELECT worktree_manifest::text FROM snapshot WHERE repo_id=$1 AND id=$2",null,id,snapshotId);
         return await cmd.ExecuteScalarAsync(ct) is string json ? System.Text.Json.JsonSerializer.Deserialize<WorktreeManifest>(json) : null;
     }
+    public async Task<IReadOnlyList<DocumentFact>> DocumentsAtAsync(Guid repo, Guid snapshot, int limit, CancellationToken ct)
+    {
+        await using var c = await dataSource.OpenConnectionAsync(ct);
+        await using var cmd = Command(c, """
+            SELECT d.path,d.language,d.sha256,d.byte_length,d.encoding FROM document d
+            JOIN snapshot s ON d.snapshot_id=s.id
+            WHERE s.repo_id=$1 AND s.id=$2 ORDER BY d.path LIMIT $3
+            """, null, repo, snapshot, Math.Clamp(limit, 1, 5000));
+        await using var r = await cmd.ExecuteReaderAsync(ct);
+        List<DocumentFact> result = [];
+        while (await r.ReadAsync(ct))
+            result.Add(new(r.GetString(0), r.GetString(1), r.GetString(2), r.GetInt64(3), r.GetString(4)));
+        return result;
+    }
+
     public Task<IReadOnlyList<SymbolHit>> FindSymbolsAsync(Guid id,string query,int limit,CancellationToken ct)
         => ReadSymbolsAsync(id,null,query,limit,ct);
     public Task<IReadOnlyList<SymbolHit>> FindSymbolsAtAsync(Guid id,Guid snapshotId,string query,int limit,CancellationToken ct)

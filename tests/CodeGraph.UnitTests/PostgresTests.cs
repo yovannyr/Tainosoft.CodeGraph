@@ -93,6 +93,20 @@ public sealed class PostgresTests
             Assert.Equal(2,(await store.FindOccurrencesAtAsync(repo.Id,graph.Id,key,null,10,ct)).Count);
             Assert.Single(await store.FindOccurrencesAsync(repo.Id,key,10,ct));
             await using var mcp=await McpSession.Start(repo.Id,path==null ? Environment.GetEnvironmentVariable("TCG_TEST_CONNECTION_STRING") : null,path);
+            async Task<System.Text.Json.JsonElement> Explore(Guid id,Guid snapshot,string query,int maxChars=256)
+            {
+                var response=await mcp.Request("tools/call",new {name="explore_code",arguments=new {repositoryId=id,snapshotId=snapshot,query,maxChars}});
+                return response.GetProperty("structuredContent");
+            }
+            Assert.Empty(await store.DocumentsAtAsync(Guid.NewGuid(),graph.Id,10,ct));
+            Assert.Single(await store.DocumentsAtAsync(repo.Id,graph.Id,1,ct));
+            Assert.Equal("unauthorized",(await Explore(Guid.NewGuid(),graph.Id,"call")).GetProperty("status").GetString());
+            Assert.Equal("missing_index",(await Explore(repo.Id,Guid.NewGuid(),"call")).GetProperty("status").GetString());
+            Assert.Equal("invalid_input",(await Explore(repo.Id,graph.Id,"call",int.MaxValue)).GetProperty("status").GetString());
+            var evidence=await Explore(repo.Id,graph.Id,"call");
+            Assert.Equal("ok",evidence.GetProperty("status").GetString());
+            Assert.Equal(graph.Id,evidence.GetProperty("snapshotId").GetGuid());
+            Assert.Contains("B.cs\n1 // call",evidence.GetProperty("results").GetString());
             var missing=await mcp.Request("tools/call",new{name="index_status",arguments=new{repositoryId=repo.Id,snapshotId=Guid.NewGuid()}});
             Assert.Equal("missing_index",missing.GetProperty("structuredContent").GetProperty("status").GetString());
             var readers=await Task.WhenAll(Enumerable.Range(0,8).Select(_ =>
@@ -122,6 +136,9 @@ public sealed class PostgresTests
             var context=(await mcp.Request("tools/call",new{name="get_code_context",arguments=new{repositoryId=repo.Id,symbolKey=key}})).GetProperty("structuredContent");
             Assert.Equal("M\n",Assert.Single(context.GetProperty("results").GetProperty("excerpts").EnumerateArray()).GetProperty("text").GetString());
             await File.AppendAllTextAsync(Path.Combine(root,"A.cs"),"changed");
+            var changed=await Explore(repo.Id,newer.Id,"changed");
+            Assert.Equal("partial",changed.GetProperty("status").GetString());
+            Assert.Empty(changed.GetProperty("results").GetString()!);
             var stale=(await mcp.Request("tools/call",new{name="get_code_context",arguments=new{repositoryId=repo.Id,symbolKey=key}})).GetProperty("structuredContent");
             Assert.Equal("partial",stale.GetProperty("status").GetString());
             Assert.Equal("stale",Assert.Single(stale.GetProperty("results").GetProperty("excerpts").EnumerateArray()).GetProperty("status").GetString());

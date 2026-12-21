@@ -163,26 +163,63 @@ public sealed class GraphQueryService(ICodeGraphStore store, RepositoryAllowlist
     }
     private static string Clip(string text,int limit) => text.Length<=limit ? text :
         text[..(char.IsHighSurrogate(text[limit-1]) ? limit-1 : limit)];
+    private static readonly SemaphoreSlim SearchSlots = new(2);
+
+    public async Task<QueryResult<string>> Explore(Guid repo, string query, int maxChars, Guid? snapshot, CancellationToken ct)
+    {
+        if (!allowlist.Contains(repo)) return Fail<string>("unauthorized",repo,"Repository is not in this server's allowlist.");
+        if (string.IsNullOrWhiteSpace(query) || query.Length > 1024 || maxChars is < 256 or > 20000)
+            return Fail<string>("invalid_input",repo,"Use a query of 1–1024 characters and a budget of 256–20000.");
+        var state = await Resolve(repo,snapshot,ct);
+        if (state is null) return Fail<string>("missing_index",repo,"No matching published snapshot.");
+        await SearchSlots.WaitAsync(ct);
+        try
+        {
+            var root = (await store.GetRepositoryAsync(repo,ct)).Root;
+            var docs = await store.DocumentsAtAsync(repo,state.SnapshotId,5000,ct);
+            var result = await SourceSearch.Search(root,docs,query,maxChars,ct);
+            bool incomplete = docs.Count != state.Documents || result.Skipped;
+            return new(incomplete ? "partial" : "ok",repo,state.SnapshotId,result.Text,result.Truncated || incomplete,
+                incomplete ? ["Some indexed files were stale, unreadable or outside the scan budget."] : []);
+        }
+        finally { SearchSlots.Release(); }
+    }
+
+    internal static async Task<(string Status,string[]? Lines)> VerifiedLines(string root,string relativePath,string sha,CancellationToken ct,long? expectedBytes=null)
+    {
+        try
+        {
+            var path=ScipImporter.SafeSourcePath(root,relativePath);
+            await using var stream=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.Read,4096,true);
+            if(stream.Length>4*1024*1024) return ("too_large",null);
+            if(expectedBytes is { } size && stream.Length!=size) return ("stale",null);
+            using var memory=new MemoryStream();
+            var buffer=new byte[8192];
+            int read;
+            long limit=expectedBytes ?? 4*1024*1024;
+            while(memory.Length<limit && (read=await stream.ReadAsync(
+                buffer.AsMemory(0,(int)Math.Min(buffer.Length,limit-memory.Length)),ct))>0)
+            {
+                memory.Write(buffer,0,read);
+            }
+            if(stream.Length!=memory.Length) return ("stale",null);
+            var bytes=memory.ToArray();
+            if(!string.Equals(Convert.ToHexString(SHA256.HashData(bytes)),sha,StringComparison.OrdinalIgnoreCase)) return ("stale",null);
+            using var reader=new StreamReader(new MemoryStream(bytes),new UTF8Encoding(false,true),detectEncodingFromByteOrderMarks:true);
+            var lines=(await reader.ReadToEndAsync(ct)).Replace("\r\n","\n").Replace('\r','\n').Split('\n');
+            return ("ok",lines);
+        }
+        catch(Exception e) when(e is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException)
+        { return ("unavailable",null); }
+    }
+
     public static async Task<(ContextItem Item,bool Clipped)> ReadContextAsync(string root,OccurrenceHit row,int budget,CancellationToken ct)
     {
         ContextItem With(string status,string? content=null,int line=0) => new(row.Path,row.Range,row.SourceSha256,line,content,status);
         try
         {
-            var path=ScipImporter.SafeSourcePath(root,row.Path);
-            await using var stream=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.Read,4096,true);
-            if(stream.Length>4*1024*1024) return (With("too_large"),false);
-            using var memory=new MemoryStream();
-            var buffer=new byte[8192];
-            int read;
-            while((read=await stream.ReadAsync(buffer,ct))>0)
-            {
-                if(memory.Length+read>4*1024*1024) return (With("too_large"),false);
-                memory.Write(buffer,0,read);
-            }
-            var bytes=memory.ToArray();
-            if(!string.Equals(Convert.ToHexString(SHA256.HashData(bytes)),row.SourceSha256,StringComparison.OrdinalIgnoreCase)) return (With("stale"),false);
-            using var reader=new StreamReader(new MemoryStream(bytes),new UTF8Encoding(false,true),detectEncodingFromByteOrderMarks:true);
-            var lines=(await reader.ReadToEndAsync(ct)).Replace("\r\n","\n").Replace('\r','\n').Split('\n');
+            var (status,lines) = await VerifiedLines(root,row.Path,row.SourceSha256,ct);
+            if (lines is null) return (With(status),false);
             try { ScipImporter.NormalizeRange(row.Range,lines,Scip.PositionEncoding.Utf16CodeUnitOffsetFromLineStart); }
             catch(InvalidDataException) { return (With("invalid_range"),false); }
             var start=Math.Max(0,row.Range.StartLine-2);
