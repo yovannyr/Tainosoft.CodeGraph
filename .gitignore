@@ -9,3 +9,8 @@ TestResults/
 
 __pycache__/
 *.pyc
+
+# Local Turso database and sidecars
+*.db
+*.db-*
+*.tcg.lock

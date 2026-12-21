@@ -1,5 +1,11 @@
 # Verified status — 2026-12-21
 
+## Turso Embedded — 2026-12-21
+
+The local adapter uses Turso.Data.Sqlite.Provider 0.8.3 with the native Turso engine and pooling disabled. Set only TCG_TURSO_PATH for local operation. PostgreSQL remains available via TCG_CONNECTION_STRING. The earlier acceptance and benchmark figures below apply to PostgreSQL.
+
+Windows Release CLI processes imported the approved C# fixture (5 documents, 40 symbols, 61 occurrences) and Rust fixture (3, 23, 47) into one local file. Both manifests matched on reopen. Rust sync returned unchanged. Tests cover publication rollback, historical reads, semantic reuse, competing writers, Unicode search and stdio MCP. No large-project performance or cloud replication claim.
+
 ## Workstation acceptance
 
 - SPEC-02 accepted for the external C# fixture. [Generator and evidence](../indexing/ArtifactVerification.md)

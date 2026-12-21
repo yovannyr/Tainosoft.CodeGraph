@@ -1,8 +1,7 @@
 using System.Text.Json;
 using CodeGraph.Indexing.Scip;
 using CodeGraph.Cli;
-using CodeGraph.Storage.Postgres;
-using Npgsql;
+using CodeGraph.Storage;
 
 static void Print(object? value) => Console.WriteLine(JsonSerializer.Serialize(value, new JsonSerializerOptions { WriteIndented = true }));
 if (args.Length == 0 || args[0] is "-h" or "--help")
@@ -44,9 +43,8 @@ try
         Print(new{passed,graph.Analyzer,graph.ArtifactSha256,manifest.Commit,manifest.Fingerprint,expectationSha256,identityErrors=identity,groups=evidence,warning="Declared facts and optional identity pins only; metadata is not proof of generator provenance."});
         return passed?0:2;
     }
-    var connection = Environment.GetEnvironmentVariable("TCG_CONNECTION_STRING") ?? throw new InvalidOperationException("Set TCG_CONNECTION_STRING.");
-    await using var source = NpgsqlDataSource.Create(connection);
-    var store = new PostgresGraphStore(source);
+    await using var storage = GraphStorage.Open();
+    var store = storage.Store;
     switch (args[0])
     {
         case "migrate": await store.MigrateAsync(ct); Print(new { status = "ok" }); break;

@@ -1,5 +1,5 @@
 using CodeGraph.Domain;
-using CodeGraph.Storage.Postgres;
+using CodeGraph.Application;
 namespace CodeGraph.UnitTests;
 public sealed class FactBucketsTests
 {

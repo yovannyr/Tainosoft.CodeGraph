@@ -23,7 +23,20 @@ public sealed class PostgresTests
     public async Task PublishesAndQueriesAtomically()
     {
         await using var dataSource=NpgsqlDataSource.Create(Environment.GetEnvironmentVariable("TCG_TEST_CONNECTION_STRING")!);
-        var store=new PostgresGraphStore(dataSource);
+        await Verify(new PostgresGraphStore(dataSource),null);
+    }
+
+    [Fact]
+    public async Task TursoPublishesAndQueriesAtomically()
+    {
+        var dir = Directory.CreateTempSubdirectory();
+        var path = Path.Combine(dir.FullName,"local graph.db");
+        try { await Verify(new CodeGraph.Storage.Turso.TursoGraphStore(path),path); }
+        finally { dir.Delete(true); }
+    }
+
+    private static async Task Verify(CodeGraph.Application.ICodeGraphStore store,string? path)
+    {
         var ct=CancellationToken.None;
         await store.MigrateAsync(ct);
         await store.MigrateAsync(ct);
@@ -51,7 +64,19 @@ public sealed class PostgresTests
             Assert.Equal(key,symbol.Key);
             Assert.Equal(2,(await store.FindOccurrencesAsync(repo.Id,key,100,ct)).Count);
             var invalid=graph with { Id=Guid.NewGuid(), Occurrences=[new(key,"missing.cs",new(0,0,0,1),0)] };
-            await Assert.ThrowsAsync<PostgresException>(()=>store.PublishAsync(invalid,ct));
+            if (path==null) await Assert.ThrowsAsync<PostgresException>(()=>store.PublishAsync(invalid,ct));
+            else
+            {
+                await Assert.ThrowsAsync<InvalidDataException>(()=>store.PublishAsync(invalid,ct));
+                // Fail after inserting documents, then reuse the rolled-back ID.
+                var duplicate = graph with { Id=Guid.NewGuid(), Symbols=[graph.Symbols[0],graph.Symbols[0]] };
+                await Assert.ThrowsAnyAsync<System.Data.Common.DbException>(()=>store.PublishAsync(duplicate,ct));
+                Assert.Equal(graph.Id,(await store.StatusAsync(repo.Id,ct))!.SnapshotId);
+                await store.PublishAsync(graph with {Id=duplicate.Id, Symbols=[new(key,"\u00c4pfel","Method","")]},ct);
+                Assert.Single(await store.FindSymbolsAsync(repo.Id,"\u00e4pfel",10,ct));
+                graph = graph with {Id=Guid.NewGuid()};
+                await store.PublishAsync(graph,ct);
+            }
             Assert.Equal(graph.Id,(await store.StatusAsync(repo.Id,ct))!.SnapshotId);
             Assert.NotNull(await store.SnapshotAsync(repo.Id,graph.Id,ct));
             Assert.Null(await store.SnapshotAsync(Guid.NewGuid(),graph.Id,ct));
@@ -63,7 +88,7 @@ public sealed class PostgresTests
             Assert.Equal(newer.Id,(await store.StatusAsync(repo.Id,ct))!.SnapshotId);
             Assert.Equal(2,(await store.FindOccurrencesAtAsync(repo.Id,graph.Id,key,null,10,ct)).Count);
             Assert.Single(await store.FindOccurrencesAsync(repo.Id,key,10,ct));
-            await using var mcp=await McpSession.Start(repo.Id,Environment.GetEnvironmentVariable("TCG_TEST_CONNECTION_STRING")!);
+            await using var mcp=await McpSession.Start(repo.Id,path==null ? Environment.GetEnvironmentVariable("TCG_TEST_CONNECTION_STRING") : null,path);
             var missing=await mcp.Request("tools/call",new{name="index_status",arguments=new{repositoryId=repo.Id,snapshotId=Guid.NewGuid()}});
             Assert.Equal("missing_index",missing.GetProperty("structuredContent").GetProperty("status").GetString());
             var readers=await Task.WhenAll(Enumerable.Range(0,8).Select(_ =>
