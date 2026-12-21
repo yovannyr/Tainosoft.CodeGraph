@@ -1,5 +1,8 @@
 # Pre-registration candidates (not executed measurements)
 
+Historical candidates only. The [measured tasks](RepresentativeTasks.json)
+use different IDs and [have recorded results](2026-12-21-results.md).
+
 Public VertexBPMN source: https://github.com/VertexBPMN/VertexBPMN/tree/33225ee8ba0b699a7a4642e4043e19ac69f5b4ab
 The project README and linked support documentation describe these use cases.
 Before running, pin the checkout, independently inspect code to write an

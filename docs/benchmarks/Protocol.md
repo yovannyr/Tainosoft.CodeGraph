@@ -14,7 +14,7 @@ configuration identifier), revision, arm ("baseline" or "graph"), correct,
 tests_passed, input_tokens, output_tokens, tool_calls, elapsed_seconds,
 index_seconds. Use python3 scripts/benchmark.py observed.jsonl. Compare
 correctness before interpreting reductions. No quota savings are inferred.
-No real agent benchmark has yet been run; the unit tests use artificial
+See [the 24 real sessions](2026-12-21-results.md). Unit tests use artificial
 numbers solely to validate aggregation.
 
 ## Codex runner
@@ -39,8 +39,7 @@ Correct and tests_passed are intentionally null until independently reviewed.
 Grade them, verify graph_tool_calls and successful exits, and only then use
 benchmark.py on the graded JSONL. Tool calls count unique completed command,
 MCP and web-search events; this is not a quota counter. The runner currently
-supports read-only investigation tasks, not code-edit/build tasks. Actual
-VertexBPMN and Rust coding-agent runs remain unmeasured.
+supports read-only investigation tasks, not code-edit/build tasks.
 
 ## External acceptance checks
 
@@ -85,5 +84,5 @@ python3 scripts/verify_acceptance.py benchmark private-results graded.jsonl
 
 Preparation validates clean pinned checkouts and distinct repository IDs;
 it does not launch a compiler or prove that the provided snapshot is authentic.
-The benchmark itself still requires an authorized working Codex installation,
+Reproducing the benchmark requires an authorized working Codex installation,
 actual graph snapshots, runtime metrics and independent grading.

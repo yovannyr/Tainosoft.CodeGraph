@@ -1,9 +1,9 @@
 # Tainosoft CodeGraph
-Local-first code intelligence for the Tainosoft Software Factory. **0.2 alpha / SPEC-03 in progress; SPEC-02 external compatibility pending.** This implementation imports C# SCIP protobuf indexes into PostgreSQL and exposes a local CLI for repository registration, index publishing, symbols and references. No Google Cloud account or LLM API key required.
+Local-first code intelligence for the Tainosoft Software Factory. **0.2 alpha**. See [acceptance evidence](docs/specs/Status.md) and [12 paired benchmark results](docs/benchmarks/2026-12-21-results.md). The measured run used more input tokens with the graph. This implementation imports C# and Rust SCIP protobuf indexes into PostgreSQL and exposes a local CLI for repository registration, index publishing, symbols and references. No Google Cloud account or LLM API key required.
 
 ## Prerequisites
 - .NET 11 SDK (11.0.100 used in development).
-- Docker Compose / PostgreSQL 17.
+- PostgreSQL 17 with Docker Compose or WSLC Compose.
 - An independently generated SCIP artifact (e.g. scip-dotnet); the indexer itself is not bundled or executed by TCG. Review the external indexer, since build scripts and tooling can execute code.
 
 ## Quickstart (PowerShell on Windows; analogous environment exports on macOS/Linux)
@@ -11,6 +11,9 @@ Local-first code intelligence for the Tainosoft Software Factory. **0.2 alpha / 
 ```powershell
 $env:TCG_DB_PASSWORD = "REPLACE_WITH_A_LOCAL_STRONG_PASSWORD"
 docker compose up -d --wait
+# With WSLC use the following two commands instead and wait for readiness.
+# wslc-compose -p tcg up -d
+# wslc exec tcg-postgres-1 pg_isready -U codegraph -d codegraph
 $env:TCG_CONNECTION_STRING = "Host=127.0.0.1;Port=54329;Database=codegraph;Username=codegraph;Password=$env:TCG_DB_PASSWORD"
 dotnet build Tainosoft.CodeGraph.slnx
 dotnet run --project src/CodeGraph.Cli -- migrate
@@ -60,7 +63,7 @@ Available core read-only tools: `list_repositories`, `index_status`, `find_symbo
 - Run `freshness --repo <UUID>` to inspect Git manifest changes; `sync --repo <UUID> --scip <file>` publishes a fresh complete artifact.
 - Offline external SCIP validation: [verify-artifact](docs/indexing/ArtifactVerification.md) checks independently defined symbol facts without running an indexer or database.
 - Opt-in C# CALLS enrichment: pass `--roslyn-manifest <json>` to index/sync; see [configuration](docs/indexing/Roslyn.md).
-- Generate Rust SCIP using a reviewed rust-analyzer installation for the exact Cargo workspace root; `cargo test --locked --all-features` describes the fixture test command. Actual external tool compatibility pending.
+- Generate Rust SCIP using a reviewed rust-analyzer installation for the exact Cargo workspace root; `cargo test --locked --all-features` describes the fixture test command. The two-crate fixture passed with rust-analyzer 1.100.1.
 - Benchmark: [paired protocol](docs/benchmarks/Protocol.md); `python3 scripts/benchmark.py observed.jsonl`.
 - HTTP preview: [Linux deployment and security](docs/deployment/Linux.md).
 
@@ -73,7 +76,7 @@ dotnet test fixtures/dotnet/Fixture.slnx
 ```
 The database test verifies repeated migration, publishing, reference lookup and rollback of an invalid snapshot. CI defines an additional PostgreSQL service job.
 
-The fixture contains two production projects plus a test project, overloaded methods, interface and Unicode. Unit tests use both constructed protobuf messages and an independent Roslyn compiler-derived SCIP fixture validating overloads and cross-project references. External scip-dotnet compatibility remains pending. Follow the [official scip-dotnet docs](https://github.com/sourcegraph/scip-dotnet) to generate SCIP on a trusted dev machine; artifact must be rooted at the registered directory.
+The fixture contains two production projects plus a test project, overloaded methods, interface and Unicode. Unit tests use both constructed protobuf messages and an independent Roslyn compiler-derived SCIP fixture validating overloads and cross-project references. See the [real external scip-dotnet fixture check](docs/indexing/ArtifactVerification.md). Follow the [official scip-dotnet docs](https://github.com/sourcegraph/scip-dotnet) to generate SCIP on a trusted dev machine; artifact must be rooted at the registered directory.
 
 ## Limits
 Local CLI with explicitly registered Git roots; C# and Rust SCIP (Rust requires explicit encoding); artifact capped at 128 MiB and source files 4 MiB (bounded reads), 1 KiB UTF-8 symbol key/path limits for PostgreSQL composite indexes, semantic fact limits; in-memory protobuf parse; no automatic indexer execution. Full semantic regeneration with incremental PostgreSQL publication: unchanged semantic buckets are copied server-side, changed buckets imported; immutable snapshots retain physical rows, no disk deduplication claimed. Optional static CALLS enrichment is available with an explicit trusted compilation manifest (see [Roslyn preview](docs/indexing/Roslyn.md)); automatic project discovery and runtime dispatch are unsupported; test candidates are heuristic. Actual rust-analyzer compatibility verified on a two-crate fixture with Rust 1.100.1; broader project compatibility remains open. HTTP preview is loopback-only with a single service principal per instance. External symbols are inferred by absence of a local definition. Output limits are hit-count limits rather than token limits. The database is configured for local development; production deployment and multi-tenant authentication are not yet verified.

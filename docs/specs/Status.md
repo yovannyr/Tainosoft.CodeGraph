@@ -19,12 +19,22 @@
   Windows. SPEC-08 backup and restore on WSLC PostgreSQL 17 matched eight
   table counts and content digests including 750,499 occurrences.
 
+- SPEC-07 measurement completed. All 24 sessions passed trace verification.
+  Both arms answered 12/12 correctly. The [paired benchmark](../benchmarks/2026-12-21-results.md)
+  recorded 28.71% higher total input with the graph. The 30% savings target
+  remains unmet. No exploration-only token counter was available.
+- Release verification on Windows build 26300, PowerShell 7.7.0, Git 2.56.1,
+  .NET SDK 11.0.100, PostgreSQL 17.12 via wslc-compose 0.5.0, Python 3.11.9,
+  Node 22.23.4 and npm 10.9.9 passed with zero compiler warnings or errors,
+  30 .NET tests including PostgreSQL, three C# fixture tests, eleven Python
+  tests and two Rust 1.100.1 fixture tests. No production rollout was tested.
+
 ## Earlier milestones and superseded blockers
 
 ## SPEC-01 Foundation — accepted
 .NET 11 solution, PostgreSQL schema/migrations, Docker Compose, CI on Linux/Windows/macOS and PostgreSQL integration.
 - GitHub Actions runs 50677253374 and 50677407888 completed successfully on all platforms. Latest database job: 13 passed / 0 failed / 0 skipped, including migration, publish, rollback, queries, and compiler fixture.
-- Evidence: https://github.com/yovannyr/Tainossoft.CodeGraph/actions/runs/50677407888.
+- Evidence: https://github.com/yovannyr/Tainosoft.CodeGraph/actions/runs/50677407888.
 
 ## SPEC-02 C# SCIP Import — implemented, acceptance pending
 Implemented binary protobuf import with metadata/root validation, path/symlink checks, C# filtering, content SHA-256, local-symbol scoping, overloaded symbol keys preserved, definitions vs references, typed and legacy ranges, relationship types and snapshot data. CLI commands register/import/status/symbols/references; CLI help tested.
@@ -63,16 +73,16 @@ Owner explicitly approved parallel development while SPEC-02 external compatibil
 
 Combined local build: 0 warnings, 0 errors; 19 tests passed, 1 PostgreSQL test skipped locally; 2 Python tests passed. CI 50684487027 succeeded (Linux, Windows, macOS and PostgreSQL). Owner explicitly authorized sequential development of all remaining specs with no further routine confirmations.
 
-## Next steps
+## Historical next steps
 1. Verify new CI for incremental storage, extended Rust artifact expectations, Roslyn interface/override and in-memory HTTP.
 2. Complete open external-tool and Codex acceptance gates; do not mark specs accepted without evidence.
 3. Complete external C# indexer acceptance, real Codex installation/session and representative paired agent benchmark; maintain Rust acceptance regression coverage. Production rollout remains environment-specific.
 
-Public repository: https://github.com/yovannyr/Tainossoft.CodeGraph .
+Public repository: https://github.com/yovannyr/Tainosoft.CodeGraph .
 
-Open external acceptance issues: [SPEC-02 external SCIP](https://github.com/yovannyr/Tainossoft.CodeGraph/issues/1), [SPEC-03 Codex](https://github.com/yovannyr/Tainossoft.CodeGraph/issues/2), [SPEC-07 representative benchmark](https://github.com/yovannyr/Tainossoft.CodeGraph/issues/3).
+Open external acceptance issues: [SPEC-02 external SCIP](https://github.com/yovannyr/Tainosoft.CodeGraph/issues/1), [SPEC-03 Codex](https://github.com/yovannyr/Tainosoft.CodeGraph/issues/2), [SPEC-07 representative benchmark](https://github.com/yovannyr/Tainosoft.CodeGraph/issues/3).
 
-Final code verification: [CI 50691403278](https://github.com/yovannyr/Tainossoft.CodeGraph/actions/runs/50691403278), all five jobs passed, including 27 .NET/PostgreSQL tests, six Python tests per OS, two Rust crate tests, five exact real Rust SCIP groups, and restore digest equality for eight PostgreSQL tables. Tested code commit 586eb5ca89afbd17fd25d0e1bc40ac16ab694aae. External acceptance issues remain open; no production deployment or real token savings are claimed.
+Final code verification: [CI 50691403278](https://github.com/yovannyr/Tainosoft.CodeGraph/actions/runs/50691403278), all five jobs passed, including 27 .NET/PostgreSQL tests, six Python tests per OS, two Rust crate tests, five exact real Rust SCIP groups, and restore digest equality for eight PostgreSQL tables. Tested code commit 586eb5ca89afbd17fd25d0e1bc40ac16ab694aae. External acceptance issues remain open; no production deployment or real token savings are claimed.
 
 ### External acceptance follow-up
 - SPEC-02: added artifact identity pins (analyzer, SHA-256 and Git commit), expectation hash, and independent expected cross-namespace definition/reference group. No actual scip-dotnet binary artifact located in upstream releases/workflow outputs; external generator remains unverified.
