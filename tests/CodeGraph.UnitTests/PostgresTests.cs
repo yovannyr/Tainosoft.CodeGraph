@@ -40,7 +40,11 @@ public sealed class PostgresTests
         var ct=CancellationToken.None;
         await store.MigrateAsync(ct);
         await store.MigrateAsync(ct);
-        var root=Path.Combine(Path.GetTempPath(),"tcg-pg-"+Guid.NewGuid());
+        // SafeSourcePath rejects linked ancestors, including the macOS /var alias.
+        var temp = Path.GetTempPath();
+        if (OperatingSystem.IsMacOS() && temp.StartsWith("/var/", StringComparison.Ordinal))
+            temp = "/private" + temp;
+        var root=Path.Combine(temp,"tcg-pg-"+Guid.NewGuid());
         Directory.CreateDirectory(root);
         try {
             var repo=await store.RegisterAsync(root,ct);
