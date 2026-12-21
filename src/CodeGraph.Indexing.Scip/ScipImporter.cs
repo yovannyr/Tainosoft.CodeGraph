@@ -71,6 +71,9 @@ public static class ScipImporter
         foreach (var doc in index.Documents)
         {
             ct.ThrowIfCancellationRequested();
+            // Both native Windows indexers emit backslashes. Git manifests use '/'.
+            if (OperatingSystem.IsWindows() && index.Metadata.ToolInfo?.Name is "scip-dotnet" or "rust-analyzer")
+                doc.RelativePath = doc.RelativePath.Replace('\\', '/');
             var parts = doc.RelativePath.Split('/');
             if (parts.Any(Exclude.Contains)) continue;
             var rust=doc.RelativePath.EndsWith(".rs",StringComparison.OrdinalIgnoreCase);

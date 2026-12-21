@@ -14,6 +14,9 @@ public sealed class PgFactAttribute : FactAttribute
     }
 }
 
+// Both classes migrate the same disposable schema. DDL can deadlock with a
+// concurrent reader even though migrations themselves take an advisory lock.
+[Collection("PostgreSQL schema")]
 public sealed class PostgresTests
 {
     [PgFact]

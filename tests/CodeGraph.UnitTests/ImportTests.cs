@@ -48,6 +48,38 @@ public sealed class ImportTests
         Assert.Throws<InvalidDataException>(()=>ScipImporter.NormalizeRange(new(0,0,1,1), ["M"], PositionEncoding.Utf16CodeUnitOffsetFromLineStart));
     }
 
+    [Theory]
+    [InlineData("scip-dotnet", "A.cs", PositionEncoding.Utf16CodeUnitOffsetFromLineStart)]
+    [InlineData("rust-analyzer", "a.rs", PositionEncoding.Utf8CodeUnitOffsetFromLineStart)]
+    public async Task NativePathsMatchGitBeforeFilteringAndStayInsideRoot(
+        string analyzer, string file, PositionEncoding encoding)
+    {
+        var root = Directory.CreateTempSubdirectory("tcg-path-").FullName;
+        if (OperatingSystem.IsMacOS() && root.StartsWith("/var/")) root = "/private" + root;
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(root, "Core"));
+            await File.WriteAllTextAsync(Path.Combine(root, "Core", file), "// example");
+            var repo = new Repository(Guid.NewGuid(), root);
+            var artifact = Path.Combine(root, "index.scip");
+            var index = new ScipIndex { Metadata = new() {
+                ProjectRoot = new Uri(root + Path.DirectorySeparatorChar).AbsoluteUri,
+                ToolInfo = new() { Name = analyzer }
+            }};
+            index.Documents.Add(new Document {
+                RelativePath = Path.Combine("Core", file), PositionEncoding = encoding
+            });
+            await File.WriteAllBytesAsync(artifact, index.ToByteArray());
+            var graph = await ScipImporter.ImportAsync(repo, artifact,
+                allowedPaths: new HashSet<string> { "Core/" + file });
+            Assert.Equal("Core/" + file, Assert.Single(graph.Documents).Path);
+            index.Documents[0].RelativePath = @"..\" + file;
+            await File.WriteAllBytesAsync(artifact, index.ToByteArray());
+            await Assert.ThrowsAsync<InvalidDataException>(() => ScipImporter.ImportAsync(repo, artifact));
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
     [Fact]
     public async Task ImportsOverloadsCrossDocumentReferencesAndScopesLocals()
     {
