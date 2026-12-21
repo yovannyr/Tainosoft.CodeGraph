@@ -86,3 +86,29 @@ Preparation validates clean pinned checkouts and distinct repository IDs;
 it does not launch a compiler or prove that the provided snapshot is authentic.
 Reproducing the benchmark requires an authorized working Codex installation,
 actual graph snapshots, runtime metrics and independent grading.
+
+## Prefetch comparison
+
+Use `--prefetch-host` on both the runner and verifier to test the
+[preloaded profile](2026-12-21-preload.md). Each approved task includes
+a literal `question` at the start of its common `prompt` and a pinned
+`snapshot_id`. The graph arm appends evidence to that prompt.
+Both arms disable interactive CodeGraph. The baseline uses text search.
+Protect all local `.input`, `.evidence` and trace files as repository source.
+
+```sh
+python3 scripts/run_benchmark.py --tasks approved-tasks.json --output private-results --model YOUR_MODEL --settings-id REVIEWED_CONFIG --max-runs 24 --prefetch-host "$MCP_DLL" --isolated-text-host "$TEXT_HOST"
+# After independent grading
+python3 scripts/verify_acceptance.py benchmark private-results graded.jsonl --prefetch-host "$MCP_DLL"
+```
+
+The optional isolated profile starts a trusted Python stdio MCP server
+with the checkout path as its only argument. Supply an approved read-only
+`search_source` server. Codex ignores user configuration and uses low
+reasoning effort. Keep the host version, data and settings fixed in both
+arms. Without this option, review the user's normal Codex configuration
+and baseline search permissions before starting. The verifier performs
+live reads through the supplied trusted DLL and checks each saved prompt.
+Inspect `all_projects_target_met`, per-project correctness and tool traces
+before interpreting total input reductions. The runner executes pairs
+sequentially. The workstation study used two workers across pairs.

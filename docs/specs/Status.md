@@ -2,7 +2,9 @@
 
 ## Turso Embedded — 2026-12-21
 
-The local adapter uses Turso.Data.Sqlite.Provider 0.8.3 with the native Turso engine and pooling disabled. Set only TCG_TURSO_PATH for local operation. PostgreSQL remains available via TCG_CONNECTION_STRING. The earlier acceptance and benchmark figures below apply to PostgreSQL.
+The local adapter uses Turso.Data.Sqlite.Provider 0.8.3 with the native Turso engine and pooling disabled. Set only TCG_TURSO_PATH for local operation. PostgreSQL remains available via TCG_CONNECTION_STRING. The earlier workstation figures below apply to PostgreSQL.
+
+In the [Turso prefetch comparison](../benchmarks/2026-12-21-preload.md), both projects passed the 30% total input target with 12/12 correct responses per arm. The opt-in profile increased summed session time by 21.8%. The interactive lookup comparison used 38.34% more input.
 
 Windows Release CLI processes imported the approved C# fixture (5 documents, 40 symbols, 61 occurrences) and Rust fixture (3, 23, 47) into one local file. Both manifests matched on reopen. Rust sync returned unchanged. Tests cover publication rollback, historical reads, semantic reuse, competing writers, Unicode search and stdio MCP. No large-project performance or cloud replication claim.
 
@@ -28,7 +30,7 @@ Windows Release CLI processes imported the approved C# fixture (5 documents, 40 
 - SPEC-07 measurement completed. All 24 sessions passed trace verification.
   Both arms answered 12/12 correctly. The [paired benchmark](../benchmarks/2026-12-21-results.md)
   recorded 28.71% higher total input with the graph. The 30% savings target
-  remains unmet. No exploration-only token counter was available.
+  was unmet in that profile. No exploration-only token counter was available.
 - Release verification on Windows build 26300, PowerShell 7.7.0, Git 2.56.1,
   .NET SDK 11.0.100, PostgreSQL 17.12 via wslc-compose 0.5.0, Python 3.11.9,
   Node 22.23.4 and npm 10.9.9 passed with zero compiler warnings or errors,

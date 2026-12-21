@@ -23,6 +23,12 @@ public sealed class GraphTools(GraphQueryService queries)
     public Task<QueryResult<SnapshotStatus>> Status(Guid repositoryId,Guid? snapshotId=null,CancellationToken ct=default)
         => Safe(()=>queries.Status(repositoryId,snapshotId,ct));
 
+    [McpServerTool(Name="explore_code",ReadOnly=true,Destructive=false,OpenWorld=false,UseStructuredContent=true)]
+    [Description("Start a code investigation here. Pass the whole question with relevant identifiers as query. Returns hash-verified source excerpts from indexed files with 1-based line numbers. Use these as direct source evidence. Search further only for missing details.")]
+    public Task<QueryResult<string>> Explore(Guid repositoryId, string query, int maxChars=12000,
+        Guid? snapshotId=null, CancellationToken ct=default)
+        => Safe(()=>queries.Explore(repositoryId,query,maxChars,snapshotId,ct));
+
     [McpServerTool(Name="find_symbols",ReadOnly=true,Destructive=false,OpenWorld=false,UseStructuredContent=true)]
     [Description("Search symbol names and keys in an immutable snapshot. Returns exact symbol keys for subsequent queries.")]
     public Task<QueryResult<IReadOnlyList<SymbolHit>>> Symbols(Guid repositoryId,string query,int limit=10,Guid? snapshotId=null,CancellationToken ct=default)

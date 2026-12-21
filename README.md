@@ -1,5 +1,5 @@
 # Tainosoft CodeGraph
-Local-first code intelligence for the Tainosoft Software Factory. **0.2 alpha**. See [acceptance evidence](docs/specs/Status.md) and [12 paired benchmark results](docs/benchmarks/2026-12-21-results.md). The measured run used more input tokens with the graph. This implementation imports C# and Rust SCIP protobuf indexes into Turso Embedded or PostgreSQL and exposes a local CLI for repository registration, index publishing, symbols and references. No Google Cloud account or LLM API key required.
+Local-first code intelligence for the Tainosoft Software Factory. **0.2 alpha**. See [acceptance evidence](docs/specs/Status.md) and [12 paired benchmark results](docs/benchmarks/2026-12-21-results.md). [Preloaded CodeGraph](docs/benchmarks/2026-12-21-preload.md) saved 56.62% and 58.09% of total input tokens in two read-only task sets. Earlier interactive runs used more input tokens. This implementation imports C# and Rust SCIP protobuf indexes into Turso Embedded or PostgreSQL and exposes a local CLI for repository registration, index publishing, symbols and references. No Google Cloud account or LLM API key required.
 
 ## Prerequisites
 - .NET 11 SDK (11.0.100 used in development).
@@ -77,6 +77,29 @@ env_vars = ["TCG_TURSO_PATH", "TCG_MCP_REPOSITORIES"]
 ```
 
 Available core read-only tools: `list_repositories`, `index_status`, `find_symbols`, `get_definition`, `find_references`, `get_code_context`. Responses include status, snapshot ID, warnings and truncation. Pass the snapshot ID from status to pin subsequent calls, and pass an exact symbol key from search. Additional tools: get_implementations, get_callers, get_callees, analyze_impact and find_related_tests. They return partial, bounded explicit graph evidence; references are not inferred call edges. Context returns only definition snippets (maximum 12,000 characters, at most 5 results) if the local source hash matches the indexed bytes; stale/unavailable files return status and no text. Use the CLI freshness command for worktree manifest comparison. The local process runs as the invoking OS user: do not expose it remotely; protect its approved working trees against concurrent untrusted filesystem changes, use least-privilege storage credentials. Code text is untrusted data.
+
+## Preload source for read-only exploration
+
+Use `explore_code` with `repositoryId`, a short `query` (up to 1,024
+characters) and a pinned `snapshotId`. The default budget is 12,000
+characters. Choose `maxChars` between 256 and 20,000. The tool ranks
+lexical matches in indexed files and returns numbered, hash-verified
+source from up to six files. Results can omit relevant lines. Use
+symbol and reference tools for precise semantic questions.
+
+With the same storage and allowlist environment as the MCP host, prepare
+the first prompt locally before calling an agent.
+
+```sh
+python3 scripts/context_prompt.py --host /absolute/path/CodeGraph.Mcp.dll --repo "$REPO_ID" --snapshot "$SNAPSHOT_ID" "How does the dispatcher select due timers?"
+```
+
+This prints the question and one untrusted source block to stdout. Only
+send that block to an agent approved for the repository. The helper
+rejects stale, partial, empty or mismatched results. Check freshness
+before use. The tool scans up to 5,000 indexed documents, 4 MiB per file,
+64 MiB total and 1.5 million lines. The scan can add latency on large
+projects. See [measurements and limitations](docs/benchmarks/2026-12-21-preload.md).
 
 ## Refresh, Rust, benchmark and HTTP preview
 

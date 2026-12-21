@@ -103,6 +103,8 @@ class AcceptanceTests(unittest.TestCase):
                     filename = t["id"]+"-"+arm+".jsonl"
                     p = root/filename
                     events = trace(filename, *([call("allowed","ok","snap")] if arm=="graph" else []))
+                    if arm == "graph" and t["project"] == "Rust":
+                        events[-1]["usage"]["input_tokens"] = 20
                     write_jsonl(p, events)
                     rows.append(dict(task=t["id"],revision="r",model="m",settings="s",repetition=1,arm=arm,
                                      exit_code=0,trace=filename,trace_sha256=hashlib.sha256(p.read_bytes()).hexdigest(),
@@ -111,7 +113,12 @@ class AcceptanceTests(unittest.TestCase):
             write_jsonl(root/"observed.jsonl",[dict(r,correct=None,tests_passed=None) for r in rows])
             graded = root/"graded.jsonl"
             write_jsonl(graded, rows)
-            self.assertEqual(10,verify_benchmark(root,graded)["pairs"])
+            result = verify_benchmark(root,graded)
+            self.assertEqual(10,result["pairs"])
+            self.assertTrue(result["total_input_reduction_target_met"])
+            self.assertTrue(result["by_project"]["Rust"]["total_input_reduction_target_met"])
+            self.assertFalse(result["by_project"]["VertexBPMN"]["total_input_reduction_target_met"])
+            self.assertFalse(result["all_projects_target_met"])
             rows[0]["elapsed_seconds"]=2
             write_jsonl(graded,rows)
             with self.assertRaisesRegex(ValueError,"Grading modified"):

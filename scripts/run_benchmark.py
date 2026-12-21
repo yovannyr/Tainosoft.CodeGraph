@@ -59,6 +59,13 @@ def run(args):
         raise ValueError("Requested number of sessions exceeds the explicit run budget")
     if not args.model or not args.settings_id:
         raise ValueError("Supply exact model and reviewed configuration identifier")
+    text_host = getattr(args, "isolated_text_host", None)
+    if text_host and not getattr(args, "prefetch_host", None):
+        raise ValueError("Isolated search requires prefetch mode")
+    if getattr(args, "prefetch_host", None):
+        for task in tasks:
+            if not task.get("question") or not task["prompt"].startswith(task["question"]) or not task.get("snapshot_id"):
+                raise ValueError("Prefetch requires a pinned snapshot and the literal question at the start of the prompt")
     out = Path(args.output).resolve()
     out.mkdir(parents=True, exist_ok=False)
     version = subprocess.check_output([args.codex, "--version"], text=True).strip()
@@ -79,12 +86,25 @@ def run(args):
                 prefix = out / f"{tasks.index(task):02d}-{rep}-{arm}"
                 trace = prefix.with_suffix(".jsonl")
                 err = prefix.with_suffix(".stderr")
+                host = getattr(args, "prefetch_host", None)
+                prompt = task["prompt"]
+                interactive_graph = arm == "graph" and not host
                 cmd = [args.codex,"exec","--json","--ephemeral","--sandbox","read-only",
                        "--model",args.model,"-c",'approval_policy="never"',
-                       "-c",f"mcp_servers.tainosoft-codegraph.enabled={'true' if arm=='graph' else 'false'}","-"]
+                       "-c",f"mcp_servers.tainosoft-codegraph.enabled={'true' if interactive_graph else 'false'}","-"]
                 started = time.monotonic()
+                if host:
+                    import context_prompt
+                    if text_host:
+                        cmd = context_prompt.isolated_command(args.codex, args.model, text_host, repo)
+                    if arm == "graph":
+                        evidence = context_prompt.fetch(host, task["repository_id"], task["question"], task["snapshot_id"])
+                        prefix.with_suffix(".evidence").write_text(json.dumps(evidence), encoding="utf-8")
+                        prompt = context_prompt.augment(prompt, evidence)
+                    prefix.with_suffix(".input").write_text(prompt, encoding="utf-8")
                 with trace.open("w",encoding="utf-8") as stdout, err.open("w",encoding="utf-8") as stderr:
-                    result = subprocess.run(cmd,cwd=repo,input=task["prompt"],text=True,stdout=stdout,stderr=stderr,timeout=args.timeout,check=False)
+                    result = subprocess.run(cmd, cwd=repo, input=prompt, text=True, encoding="utf-8",
+                                            stdout=stdout, stderr=stderr, timeout=args.timeout, check=False)
                 elapsed = time.monotonic()-started
                 if clean_revision(repo) != task["revision"]:
                     raise ValueError("Read-only benchmark checkout changed")
@@ -103,4 +123,6 @@ if __name__ == "__main__":
     parser.add_argument("--max-runs",type=int,required=True)
     parser.add_argument("--codex",default="codex");parser.add_argument("--repetitions",type=int,default=1)
     parser.add_argument("--seed",type=int,default=42);parser.add_argument("--timeout",type=int,default=600)
+    parser.add_argument("--prefetch-host", type=Path, help="Preload source via a trusted CodeGraph.Mcp.dll before the graph turn")
+    parser.add_argument("--isolated-text-host", type=Path, help="Use only this trusted Python search_source MCP server in both arms")
     print(run(parser.parse_args()))

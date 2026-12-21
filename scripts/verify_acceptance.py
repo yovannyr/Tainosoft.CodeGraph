@@ -115,7 +115,29 @@ def verify_mcp(path, allowed_repo, denied_repo, fixture_snapshot=None):
             "passed": True, "warning": "Trace consistency only; independent provenance review required."}
 
 
-def verify_benchmark(directory, graded_file):
+def verify_preload(trace, task, arm, host):
+    """Check saved inputs against the base prompt and replay the read on the pinned snapshot."""
+    import context_prompt
+    def sidecar(extension):
+        path = trace.with_suffix(extension)
+        require(not path.is_symlink() and path.is_file(), "Missing or linked evidence file")
+        return path.read_text(encoding="utf-8")
+
+    prompt = sidecar(".input")
+    if arm == "graph":
+        evidence = json.loads(sidecar(".evidence"))
+        args = evidence["arguments"]
+        question = args["query"]
+        require(task.get("repository_id") and task.get("snapshot_id") and question.strip(), "Missing snapshot or question")
+        replay = context_prompt.fetch(host, task["repository_id"], question, task["snapshot_id"])
+        require(evidence == replay, "Evidence differs from a fresh read of the pinned snapshot")
+        suffix = context_prompt.augment("", evidence)
+        require(prompt.endswith(suffix) and prompt.startswith(question), "Graph input does not match the evidence")
+        prompt = prompt[:-len(suffix)]
+    require(hashlib.sha256(prompt.encode()).hexdigest() == task["prompt_sha256"], "Task input changed")
+
+
+def verify_benchmark(directory, graded_file, prefetch_host=None):
     directory = Path(directory)
     manifest = json.loads((directory / "manifest.json").read_text(encoding="utf-8"))
     tasks = manifest["tasks"]
@@ -158,7 +180,14 @@ def verify_benchmark(directory, graded_file):
         require(thread and thread not in threads and observed["completed_turns"] == 1 and not observed["turn_failed"],
                 "Failed, missing or reused Codex session")
         threads.add(thread)
-        if row["arm"] == "baseline":
+        if prefetch_host is not None:
+            require(observed["graph_tool_calls"] == 0, "Unexpected interactive graph call in prefetch mode")
+            verify_preload(path, task, row["arm"], prefetch_host)
+            if row["arm"] == "baseline":
+                require(observed["tool_calls"] > 0, "No baseline search")
+            else:
+                require(row.get("index_seconds") is not None, "Missing measured indexing cost")
+        elif row["arm"] == "baseline":
             require(observed["graph_tool_calls"] == 0, "Baseline used graph")
         else:
             require(task.get("repository_id") and task.get("snapshot_id"), "Task must pin graph snapshot")
@@ -167,10 +196,23 @@ def verify_benchmark(directory, graded_file):
                         for _, c in tool_results(events)), "Graph arm has no successful result for the pinned snapshot")
             require(row.get("index_seconds") is not None, "Missing measured indexing cost")
         require(row.get("elapsed_seconds") is not None, "Missing measured elapsed time")
-    result = report(rows)
-    result["total_input_reduction_target_met"] = (result["correctness_regression_pairs"] == 0
-                            and result["metrics"]["input_tokens"]["paired_samples"] == result["pairs"]
-                            and (result["metrics"]["input_tokens"]["reduction_percent"] or 0) >= 30)
+    def summarize(group):
+        summary = report(group)
+        inputs = summary["metrics"]["input_tokens"]
+        summary["total_input_reduction_target_met"] = (
+            summary["correctness_regression_pairs"] == 0
+            and inputs["paired_samples"] == summary["pairs"]
+            and (inputs["reduction_percent"] or 0) >= 30)
+        return summary
+
+    result = summarize(rows)
+    result["by_project"] = {
+        project: summarize([r for r in rows if by_id[r["task"]]["project"] == project])
+        for project in ("VertexBPMN", "Rust")}
+    result["all_projects_target_met"] = all(
+        group["total_input_reduction_target_met"] for group in result["by_project"].values())
+    if prefetch_host is not None:
+        result["prefetch_reads_outside_model"] = result["pairs"]
     result["warning"] = ("Trace consistency only; trusted provenance, snapshot identity, independently graded correctness "
                          "and elapsed/index costs still require review. Input-token target is not a quota or exploration-only measure.")
     return result
@@ -187,9 +229,10 @@ if __name__ == "__main__":
     bench = sub.add_parser("benchmark")
     bench.add_argument("directory", type=Path)
     bench.add_argument("graded_file", type=Path)
+    bench.add_argument("--prefetch-host", type=Path, help="Verify saved inputs and replay via trusted CodeGraph.Mcp.dll")
     args = parser.parse_args()
     if args.command == "mcp":
         result = verify_mcp(args.trace, args.allowed_repo, args.denied_repo, args.fixture_snapshot)
     else:
-        result = verify_benchmark(args.directory, args.graded_file)
+        result = verify_benchmark(args.directory, args.graded_file, args.prefetch_host)
     print(json.dumps(result, indent=2))

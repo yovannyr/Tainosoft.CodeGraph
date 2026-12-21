@@ -8,6 +8,7 @@ public interface ICodeGraphStore
     Task PublishAsync(GraphSnapshot snapshot, CancellationToken ct);
     Task PublishIfCurrentAsync(GraphSnapshot snapshot, Guid? expectedCurrent, CancellationToken ct);
     Task<WorktreeManifest?> ManifestAsync(Guid repositoryId, Guid snapshotId, CancellationToken ct);
+    Task<IReadOnlyList<DocumentFact>> DocumentsAtAsync(Guid repositoryId, Guid snapshotId, int limit, CancellationToken ct);
     Task<SnapshotStatus?> StatusAsync(Guid repositoryId, CancellationToken ct);
     Task<SnapshotStatus?> SnapshotAsync(Guid repositoryId, Guid snapshotId, CancellationToken ct);
     Task<IReadOnlyList<string>> DefinitionKeysInPathsAsync(Guid repositoryId,Guid snapshotId,string[] paths,int limit,CancellationToken ct);
