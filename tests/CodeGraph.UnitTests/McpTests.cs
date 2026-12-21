@@ -61,6 +61,16 @@ public sealed class McpTests
         Assert.All(list,t=>Assert.True(t.GetProperty("annotations").GetProperty("readOnlyHint").GetBoolean()));
         var denied=await session.Request("tools/call",new {name="index_status",arguments=new{repositoryId=Guid.NewGuid()}});
         Assert.Equal("unauthorized",denied.GetProperty("structuredContent").GetProperty("status").GetString());
+        var backend = await session.Request("tools/call",new {name="index_status",arguments=new{repositoryId=id}});
+        var failure = backend.GetProperty("structuredContent");
+        Assert.Equal("backend_error", failure.GetProperty("status").GetString());
+        Assert.DoesNotContain("127.0.0.1", backend.GetRawText());
+        Assert.DoesNotContain("unreachable", backend.GetRawText());
+        var invalid = await session.Request("tools/call",new {name="index_status",arguments=new{repositoryId="bad-id"}});
+        Assert.True(invalid.GetProperty("isError").GetBoolean());
+        Assert.DoesNotContain(AppContext.BaseDirectory, invalid.ToString());
+        var emptyKey = await session.Request("tools/call",new {name="get_definition",arguments=new{repositoryId=id,symbolKey=" "}});
+        Assert.Equal("invalid_input",emptyKey.GetProperty("structuredContent").GetProperty("status").GetString());
     }
 }
 

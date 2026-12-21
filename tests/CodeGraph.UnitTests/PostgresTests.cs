@@ -64,6 +64,19 @@ public sealed class PostgresTests
             Assert.Equal(2,(await store.FindOccurrencesAtAsync(repo.Id,graph.Id,key,null,10,ct)).Count);
             Assert.Single(await store.FindOccurrencesAsync(repo.Id,key,10,ct));
             await using var mcp=await McpSession.Start(repo.Id,Environment.GetEnvironmentVariable("TCG_TEST_CONNECTION_STRING")!);
+            var missing=await mcp.Request("tools/call",new{name="index_status",arguments=new{repositoryId=repo.Id,snapshotId=Guid.NewGuid()}});
+            Assert.Equal("missing_index",missing.GetProperty("structuredContent").GetProperty("status").GetString());
+            var readers=await Task.WhenAll(Enumerable.Range(0,8).Select(_ =>
+                store.FindOccurrencesAtAsync(repo.Id,graph.Id,key,null,10,ct)));
+            Assert.All(readers,rows=>Assert.Equal(2,rows.Count));
+            using (var cancelled=new CancellationTokenSource())
+            {
+                cancelled.Cancel();
+                await Assert.ThrowsAnyAsync<OperationCanceledException>(()=>store.StatusAsync(repo.Id,cancelled.Token));
+            }
+            Assert.Equal(newer.Id,(await store.StatusAsync(repo.Id,ct))!.SnapshotId);
+            var bounded=await mcp.Request("tools/call",new{name="get_code_context",arguments=new{repositoryId=repo.Id,symbolKey=key,maxChars=int.MaxValue}});
+            Assert.Equal(12000,bounded.GetProperty("structuredContent").GetProperty("results").GetProperty("maxCharacters").GetInt32());
             var result=await mcp.Request("tools/call",new{name="find_references",arguments=new {repositoryId=repo.Id,snapshotId=graph.Id,symbolKey=key}});
             var structured=result.GetProperty("structuredContent");
             Assert.Equal("ok",structured.GetProperty("status").GetString());

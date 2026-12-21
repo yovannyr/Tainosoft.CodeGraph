@@ -35,7 +35,60 @@ def require(condition, message):
         raise ValueError(message)
 
 
-def verify_mcp(path, allowed_repo, denied_repo):
+def verify_fixture_tools(events, repo, denied, snapshot):
+    """Check the pinned Calculator fixture against the external generator's keys."""
+    require(bool(snapshot), "Expected a fixture snapshot ID")
+    prefix = "scip-dotnet nuget . . Core/"
+    integer = prefix + "Calculator#Add()."
+    string = prefix + "Calculator#Add(+1)."
+    expected = Path(__file__).resolve().parents[1] / "fixtures/dotnet/expected-scip.json"
+    groups = json.loads(expected.read_text(encoding="utf-8"))
+    calls = {}
+    for item, content in tool_results(events):
+        tool = item["tool"]
+        args = item["arguments"]
+        if tool == "list_repositories":
+            listed = {row["id"]: row.get("current") for row in content["results"]}
+            require(content["status"] == "ok" and denied not in listed and
+                    (listed.get(repo) or {}).get("snapshotId") == snapshot, "Wrong repository list")
+        elif args.get("repositoryId") == denied:
+            require(tool == "index_status" and content.get("repositoryId") == denied and
+                    content["status"] == "unauthorized" and content.get("results") is None
+                    and content.get("snapshotId") is None, "Denied response exposed data")
+            continue
+        else:
+            require(args.get("repositoryId") == content.get("repositoryId") == repo and
+                    content.get("snapshotId") == snapshot, "Unexpected repository or snapshot")
+            require(content["status"] == "ok" or (content["status"] == "partial" and
+                    content.get("warnings") and tool in {"get_implementations", "get_callers",
+                    "get_callees", "analyze_impact", "find_related_tests"}), "Unexpected tool status")
+        calls[tool, args.get("symbolKey")] = (args, content["results"])
+
+    def result(tool, key=None):
+        require((tool, key) in calls, "Missing fixture call: " + tool)
+        return calls[tool, key][1]
+
+    result("list_repositories")
+    require(result("index_status")["snapshotId"] == snapshot, "Incorrect status")
+    keys = {row["key"] for row in result("find_symbols")}
+    for key, group in zip((integer, string), groups[:2], strict=True):
+        require(key in keys, "Missing overload")
+        for fact in group["occurrences"]:
+            tool = "get_definition" if fact["definition"] else "find_references"
+            require(any(row["path"] == fact["path"] and row["range"] == fact["range"] and
+                        bool(row["roles"] & 1) == fact["definition"] for row in result(tool, key)),
+                    "Incorrect overload position")
+    excerpts = result("get_code_context", integer)["excerpts"]
+    require(any(e["path"] == "Core/Calculator.cs" and "int Add(" in e["text"] for e in excerpts)
+            and sum(len(e["text"].encode("utf-16-le")) // 2 for e in excerpts) <= 500
+            and calls["get_code_context", integer][0].get("maxChars") == 500, "Invalid context")
+    require(any(row["symbolKey"] == prefix + "Calculator#" for row in
+                result("get_implementations", prefix + "ICalculator#")), "Missing implementation")
+    for tool in ("get_callers", "get_callees", "analyze_impact", "find_related_tests"):
+        require(isinstance(result(tool, integer), list), "Missing analysis result")
+
+
+def verify_mcp(path, allowed_repo, denied_repo, fixture_snapshot=None):
     require(allowed_repo != denied_repo, "Repository IDs must differ")
     raw, lines, events = read_trace(path)
     observed = parse_events(lines)
@@ -56,6 +109,8 @@ def verify_mcp(path, allowed_repo, denied_repo):
                 and isinstance(content.get("results"), list) and bool(content["results"])):
             successful = True
     require(denied and successful, "Need both unauthorized index_status and successful snapshot-scoped find_symbols result")
+    if fixture_snapshot is not None:
+        verify_fixture_tools(events, allowed_repo, denied_repo, fixture_snapshot)
     return {"trace_sha256": hashlib.sha256(raw).hexdigest(), "thread_id": observed["thread_id"],
             "passed": True, "warning": "Trace consistency only; independent provenance review required."}
 
@@ -128,12 +183,13 @@ if __name__ == "__main__":
     mcp.add_argument("trace", type=Path)
     mcp.add_argument("--allowed-repo", required=True)
     mcp.add_argument("--denied-repo", required=True)
+    mcp.add_argument("--fixture-snapshot", help="Require all eleven tools on the scip-dotnet Calculator fixture")
     bench = sub.add_parser("benchmark")
     bench.add_argument("directory", type=Path)
     bench.add_argument("graded_file", type=Path)
     args = parser.parse_args()
     if args.command == "mcp":
-        result = verify_mcp(args.trace, args.allowed_repo, args.denied_repo)
+        result = verify_mcp(args.trace, args.allowed_repo, args.denied_repo, args.fixture_snapshot)
     else:
         result = verify_benchmark(args.directory, args.graded_file)
     print(json.dumps(result, indent=2))

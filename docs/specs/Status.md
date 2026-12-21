@@ -1,4 +1,25 @@
-# Verified status — 2026-12-20
+# Verified status — 2026-12-21
+
+## Workstation acceptance
+
+- SPEC-02 accepted for the external C# fixture. [Generator and evidence](../indexing/ArtifactVerification.md)
+  cover the Windows path fix, pinned artifact, independent positions, real
+  database queries and stale, malformed and tampered inputs.
+- SPEC-03 accepted for the specified MCP clients on Windows. [Codex and Inspector evidence](../benchmarks/CodexAcceptance.md)
+  covers the eleven-tool trace, scoped responses and limitations. The
+  read-only server is still dependent on an available database.
+- [CI 50802135667](https://github.com/yovannyr/Tainosoft.CodeGraph/actions/runs/50802135667)
+  passed all five jobs for 420c5b9. The original Windows baseline passed
+  28 .NET tests, three C# fixture tests and ten Python tests. A repeat
+  exposed a PostgreSQL schema migration / reader deadlock. The two
+  database test classes now share one collection. Three consecutive runs
+  passed, followed by 30 tests with both native path cases. Run migrations
+  before serving traffic. This test isolation does not guarantee online DDL.
+- SPEC-06 passed both Rust tests and all five exact artifact groups on
+  Windows. SPEC-08 backup and restore on WSLC PostgreSQL 17 matched eight
+  table counts and content digests including 750,499 occurrences.
+
+## Earlier milestones and superseded blockers
 
 ## SPEC-01 Foundation — accepted
 .NET 11 solution, PostgreSQL schema/migrations, Docker Compose, CI on Linux/Windows/macOS and PostgreSQL integration.
