@@ -13,4 +13,7 @@
   </PropertyGroup>
 
  <ItemGroup><PackageReference Include="ModelContextProtocol" /><PackageReference Include="Microsoft.Extensions.Hosting" /></ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="CodeGraph.UnitTests" />
+  </ItemGroup>
 </Project>

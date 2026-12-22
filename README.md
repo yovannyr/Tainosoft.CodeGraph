@@ -80,6 +80,8 @@ Available core read-only tools: `list_repositories`, `index_status`, `find_symbo
 
 ## Preload source for read-only exploration
 
+For repeated local investigations, see [compact retrieval and the private snapshot cache](docs/benchmarks/CompactSource.md).
+
 Use `explore_code` with `repositoryId`, a short `query` (up to 1,024
 characters) and a pinned `snapshotId`. The default budget is 12,000
 characters. Choose `maxChars` between 256 and 20,000. The tool ranks

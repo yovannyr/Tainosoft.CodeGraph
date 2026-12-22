@@ -203,6 +203,11 @@ def verify_benchmark(directory, graded_file, prefetch_host=None):
             summary["correctness_regression_pairs"] == 0
             and inputs["paired_samples"] == summary["pairs"]
             and (inputs["reduction_percent"] or 0) >= 30)
+        uncached = summary["metrics"]["uncached_input_tokens"]
+        summary["uncached_input_reduction_target_met"] = (
+            summary["correctness_regression_pairs"] == 0
+            and uncached["paired_samples"] == summary["pairs"]
+            and (uncached["reduction_percent"] or 0) >= 30)
         return summary
 
     result = summarize(rows)
@@ -211,6 +216,8 @@ def verify_benchmark(directory, graded_file, prefetch_host=None):
         for project in ("VertexBPMN", "Rust")}
     result["all_projects_target_met"] = all(
         group["total_input_reduction_target_met"] for group in result["by_project"].values())
+    result["all_projects_uncached_target_met"] = all(
+        group["uncached_input_reduction_target_met"] for group in result["by_project"].values())
     if prefetch_host is not None:
         result["prefetch_reads_outside_model"] = result["pairs"]
     result["warning"] = ("Trace consistency only; trusted provenance, snapshot identity, independently graded correctness "

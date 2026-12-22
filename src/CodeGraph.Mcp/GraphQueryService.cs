@@ -164,6 +164,7 @@ public sealed class GraphQueryService(ICodeGraphStore store, RepositoryAllowlist
     private static string Clip(string text,int limit) => text.Length<=limit ? text :
         text[..(char.IsHighSurrogate(text[limit-1]) ? limit-1 : limit)];
     private static readonly SemaphoreSlim SearchSlots = new(2);
+    public string? SearchCacheDirectory { get; init; } = Environment.GetEnvironmentVariable("TCG_SEARCH_CACHE_DIR");
 
     public async Task<QueryResult<string>> Explore(Guid repo, string query, int maxChars, Guid? snapshot, CancellationToken ct)
     {
@@ -177,7 +178,8 @@ public sealed class GraphQueryService(ICodeGraphStore store, RepositoryAllowlist
         {
             var root = (await store.GetRepositoryAsync(repo,ct)).Root;
             var docs = await store.DocumentsAtAsync(repo,state.SnapshotId,5000,ct);
-            var result = await SourceSearch.Search(root,docs,query,maxChars,ct);
+            var result = await SourceSearch.Search(root,docs,query,maxChars,ct,repo,state.SnapshotId,
+                docs.Count == state.Documents ? SearchCacheDirectory : null);
             bool incomplete = docs.Count != state.Documents || result.Skipped;
             return new(incomplete ? "partial" : "ok",repo,state.SnapshotId,result.Text,result.Truncated || incomplete,
                 incomplete ? ["Some indexed files were stale, unreadable or outside the scan budget."] : []);
@@ -185,7 +187,7 @@ public sealed class GraphQueryService(ICodeGraphStore store, RepositoryAllowlist
         finally { SearchSlots.Release(); }
     }
 
-    internal static async Task<(string Status,string[]? Lines)> VerifiedLines(string root,string relativePath,string sha,CancellationToken ct,long? expectedBytes=null)
+    internal static async Task<(string Status,string[]? Lines)> VerifiedLines(string root,string relativePath,string sha,CancellationToken ct,long? expectedBytes=null,Stream? mirror=null)
     {
         try
         {
@@ -205,12 +207,24 @@ public sealed class GraphQueryService(ICodeGraphStore store, RepositoryAllowlist
             if(stream.Length!=memory.Length) return ("stale",null);
             var bytes=memory.ToArray();
             if(!string.Equals(Convert.ToHexString(SHA256.HashData(bytes)),sha,StringComparison.OrdinalIgnoreCase)) return ("stale",null);
-            using var reader=new StreamReader(new MemoryStream(bytes),new UTF8Encoding(false,true),detectEncodingFromByteOrderMarks:true);
-            var lines=(await reader.ReadToEndAsync(ct)).Replace("\r\n","\n").Replace('\r','\n').Split('\n');
+            using var input = new MemoryStream(bytes, writable:false);
+            var lines = await DecodeLines(input,ct);
+            if (lines is null) return ("unavailable",null);
+            if (mirror is not null) await mirror.WriteAsync(bytes,ct);
             return ("ok",lines);
         }
         catch(Exception e) when(e is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException)
         { return ("unavailable",null); }
+    }
+
+    internal static async Task<string[]?> DecodeLines(Stream bytes,CancellationToken ct)
+    {
+        try
+        {
+            using var reader = new StreamReader(bytes,new UTF8Encoding(false,true),detectEncodingFromByteOrderMarks:true);
+            return (await reader.ReadToEndAsync(ct)).Replace("\r\n","\n").Replace('\r','\n').Split('\n');
+        }
+        catch (DecoderFallbackException) { return null; }
     }
 
     public static async Task<(ContextItem Item,bool Clipped)> ReadContextAsync(string root,OccurrenceHit row,int budget,CancellationToken ct)

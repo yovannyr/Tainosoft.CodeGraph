@@ -16,18 +16,22 @@ def report(rows):
         arm = row["arm"]
         if arm not in ("baseline", "graph") or arm in pairs.setdefault(key, {}):
             raise ValueError("Invalid or duplicate arm")
-        for field in ("input_tokens", "output_tokens", "tool_calls", "elapsed_seconds", "index_seconds"):
+        for field in ("input_tokens", "cached_input_tokens", "output_tokens", "tool_calls", "elapsed_seconds", "index_seconds"):
             value = row.get(field)
             if value is not None and (isinstance(value, bool) or not isinstance(value, (int, float)) or value < 0 or not math.isfinite(value)
-                                      or field in ("input_tokens", "output_tokens", "tool_calls") and type(value) is not int):
+                                      or field in ("input_tokens", "cached_input_tokens", "output_tokens", "tool_calls") and type(value) is not int):
                 raise ValueError("Invalid metric: " + field)
         if not isinstance(row["correct"], bool) or not isinstance(row["tests_passed"], bool):
             raise ValueError("Correctness and test results must be boolean")
-        pairs[key][arm] = row
+        total, cached = row.get("input_tokens"), row.get("cached_input_tokens")
+        if cached is not None and total is not None and cached > total:
+            raise ValueError("Cached input exceeds total input")
+        uncached = total - cached if total is not None and cached is not None else None
+        pairs[key][arm] = dict(row, uncached_input_tokens=uncached)
     if not pairs or any(len(pair) != 2 for pair in pairs.values()):
         raise ValueError("Every task/repetition/configuration requires both arms")
     out = {"pairs": len(pairs), "metrics": {}, "correctness": {}, "quota_savings": None, "paired_success": {}, "correctness_regression_pairs": 0}
-    for metric in ("input_tokens", "output_tokens", "tool_calls", "elapsed_seconds", "index_seconds"):
+    for metric in ("input_tokens", "cached_input_tokens", "uncached_input_tokens", "output_tokens", "tool_calls", "elapsed_seconds", "index_seconds"):
         available = [p for p in pairs.values() if all(p[a].get(metric) is not None for a in ("baseline", "graph"))]
         b = sum(p["baseline"][metric] for p in available)
         g = sum(p["graph"][metric] for p in available)

@@ -10,11 +10,19 @@ import uuid
 
 def fetch(host, repo, question, snapshot=None, budget=12000, timeout=120):
     """Call the installed read-only .NET MCP host over stdio. No model invocation."""
-    args = {"repositoryId": str(uuid.UUID(repo)), "query": question, "maxChars": budget}
-    if snapshot:
-        args["snapshotId"] = str(uuid.UUID(snapshot))
-    if not question.strip() or len(question) > 1024 or not 256 <= budget <= 20000:
-        raise ValueError("Invalid question or budget")
+    return fetch_many(host, repo, [question], snapshot, budget, timeout)[0]
+
+
+def fetch_many(host, repo, questions, snapshot=None, budget=4000, timeout=60):
+    """Reuse one host and pin all subsequent reads to the first response's snapshot."""
+    if not isinstance(questions, (list, tuple)) or not 1 <= len(questions) <= 6:
+        raise ValueError("Expected one to six questions")
+    if any(not isinstance(q, str) or not q.strip() or len(q) > 1024 for q in questions):
+        raise ValueError("Invalid question")
+    if not 256 <= budget <= 20000 or len(questions) * budget > 30000:
+        raise ValueError("Invalid budget")
+    repository_id = str(uuid.UUID(repo))
+    pinned = str(uuid.UUID(snapshot)) if snapshot else None
     with subprocess.Popen(["dotnet", str(Path(host).resolve(strict=True))],
                           stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                           stderr=subprocess.DEVNULL, text=True, encoding="utf-8") as child:
@@ -39,12 +47,19 @@ def fetch(host, repo, question, snapshot=None, budget=12000, timeout=120):
             send("initialize", dict(protocolVersion="2025-11-25", capabilities={},
                                    clientInfo=dict(name="tcg-context", version="1")), 1)
             send("notifications/initialized", {})
-            result = send("tools/call", dict(name="explore_code", arguments=args), 2)
-            if result.get("isError"):
-                raise RuntimeError("CodeGraph query failed")
-            content = result["structuredContent"]
-            validate(content, args)
-            return {"tool": "explore_code", "arguments": args, "response": content}
+            blocks = []
+            for number, question in enumerate(questions, 2):
+                args = dict(repositoryId=repository_id, query=question, maxChars=budget)
+                if pinned:
+                    args["snapshotId"] = pinned
+                result = send("tools/call", dict(name="explore_code", arguments=args), number)
+                if result.get("isError"):
+                    raise RuntimeError("CodeGraph query failed")
+                content = result["structuredContent"]
+                validate(content, args)
+                pinned = str(uuid.UUID(content["snapshotId"]))
+                blocks.append({"tool": "explore_code", "arguments": args, "response": content})
+            return blocks
         finally:
             child.stdin.close()
             try:

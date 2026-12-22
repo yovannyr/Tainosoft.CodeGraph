@@ -9,14 +9,17 @@ namespace CodeGraph.Mcp;
 internal static class SourceSearch
 {
     private const int Block = 12;
-    private const int MaxFile = 4 * 1024 * 1024;
-    private const long ScanBudget = 64 * 1024 * 1024;
+    internal const int MaxFile = 4 * 1024 * 1024;
+    internal const long ScanBudget = 64 * 1024 * 1024;
     private static readonly HashSet<string> Stop = new(
         ("the and are for with this that from into how what which where when why who does " +
          "find locate trace explain describe identify through before after between its each " +
          "these those their then using used use code file function method class name behavior " +
          "relevant implementation source line path example include including also both").Split(' '));
-    private sealed record Source(string Path, string[] Lines, ulong Name, ulong[] Terms, bool Test);
+    private sealed record Source(DocumentFact Doc, string[]? Lines, ulong Name, ulong[] Terms, bool Test)
+    {
+        public string Path => Doc.Path;
+    }
     private sealed record Window(Source File, int Index, double Score);
 
     private static IEnumerable<string> Tokens(string query)
@@ -42,11 +45,14 @@ internal static class SourceSearch
     }
 
     public static async Task<(string Text, bool Truncated, bool Skipped)> Search(
-        string root,IReadOnlyList<DocumentFact> documents,string query,int budget,CancellationToken ct)
+        string root,IReadOnlyList<DocumentFact> documents,string query,int budget,CancellationToken ct,
+        Guid repo,Guid snapshot,string? cacheDirectory)
     {
+        var focus = Environment.GetEnvironmentVariable("TCG_COMPACT_SOURCE") == "1" ? new FocusedSearch(query) : null;
         var terms = Tokens(query).Distinct().Take(32).ToArray();
         if (terms.Length==0 && query.Trim().All(char.IsLetterOrDigit)) terms=[query.Trim()];
-        if (terms.Length==0) return ("",false,false);
+        if (terms.Length==0 && focus is null) return ("",false,false);
+        var pack = await SourcePack.OpenAsync(cacheDirectory,root,repo,snapshot,documents,ct);
         var frequencies = new int[terms.Length];
         List<Source> files = [];
         long remaining = ScanBudget;
@@ -61,10 +67,17 @@ internal static class SourceSearch
                 continue;
             }
             remaining -= doc.ByteLength;
-            var (_,lines) = await GraphQueryService.VerifiedLines(root,doc.Path,doc.Sha256,ct,doc.ByteLength);
+            string[]? lines;
+            if (pack is { Hit: true }) lines = await pack.ReadForRankingAsync(doc,ct);
+            else (_,lines) = await GraphQueryService.VerifiedLines(root,doc.Path,doc.Sha256,ct,doc.ByteLength,pack?.Writer);
             if (lines is null) { skipped = true; continue; }
             lineBudget -= lines.Length;
             if (lineBudget < 0) { skipped = true; break; }
+            if (focus is not null)
+            {
+                focus.Add(doc,lines,ct);
+                continue;
+            }
             var name = Matches(Path.GetFileNameWithoutExtension(doc.Path),terms);
             var all = name;
             var blocks = new ulong[(lines.Length+Block-1)/Block];
@@ -75,8 +88,12 @@ internal static class SourceSearch
             }
             if (all==0) continue;
             for (int i=0;i<terms.Length;i++) if ((all & (1UL<<i))!=0) frequencies[i]++;
-            files.Add(new(doc.Path,lines,name,blocks,doc.Path.Contains("test",StringComparison.OrdinalIgnoreCase)));
+            files.Add(new(doc,pack is { Hit: true } ? null : lines,name,blocks,doc.Path.Contains("test",StringComparison.OrdinalIgnoreCase)));
         }
+
+        if (!skipped && pack is { Hit: false }) await pack.PublishAsync(ct);
+
+        if (focus is not null) return await focus.Render(root,budget,skipped,ct);
 
         // Reward distinct rare terms together, not a long list of repeated matches.
         var weights = frequencies.Select(n=>Math.Log(1+(documents.Count+1.0)/(n+1))).ToArray();
@@ -106,30 +123,37 @@ internal static class SourceSearch
                 windows.Add(new(f,i,score));
             }
         }
-        return Render(windows,budget,skipped,ct);
+        return await Render(root,windows,budget,skipped,ct);
     }
 
-    private static (string,bool,bool) Render(List<Window> windows,int budget,bool skipped,CancellationToken ct)
+    private static async Task<(string,bool,bool)> Render(string root,List<Window> windows,int budget,bool skipped,CancellationToken ct)
     {
-        var selected = new Dictionary<Source,SortedDictionary<int,string>>();
+        var selected = new Dictionary<Source,(string[] Lines,SortedDictionary<int,string> Rows)>();
         var remaining = budget;
         bool truncated = false;
         foreach(var window in windows.OrderByDescending(x=>x.Score).ThenBy(x=>x.File.Path,StringComparer.Ordinal))
         {
             ct.ThrowIfCancellationRequested();
             var f=window.File;
-            if(!selected.TryGetValue(f,out var rows))
+            if(!selected.TryGetValue(f,out var selection))
             {
                 if(selected.Count==6 || f.Path.Length+20>remaining) {truncated=true;break;}
-                rows = selected[f] = [];
+                // Packed bytes may influence ranking only. Open every selected path safely and
+                // verify its live size and digest before returning any lines from a warm search.
+                var lines = f.Lines;
+                if (lines is null)
+                    (_,lines) = await GraphQueryService.VerifiedLines(root,f.Path,f.Doc.Sha256,ct,f.Doc.ByteLength);
+                if (lines is null) return ("",true,true);
+                selection = selected[f] = (lines,[]);
                 remaining-=f.Path.Length+2;
             }
+            var (verified,rows) = selection;
             int start=Math.Max(0,(window.Index-1)*Block);
-            int end=Math.Min(f.Lines.Length,(window.Index+3)*Block);
+            int end=Math.Min(verified.Length,(window.Index+3)*Block);
             for(int i=start;i<end;i++)
             {
                 if(rows.ContainsKey(i)) continue;
-                var text=f.Lines[i].Trim();
+                var text=verified[i].Trim();
                 if(text.Length==0) continue;
                 if(text.Length>320)
                 {
@@ -144,8 +168,9 @@ internal static class SourceSearch
             if(remaining<80){truncated=true;break;}
         }
         var result=new StringBuilder(budget);
-        foreach(var (f,lines) in selected)
+        foreach(var (f,selection) in selected)
         {
+            var lines=selection.Rows;
             if(lines.Count==0) continue;
             result.Append('\n').Append(f.Path).Append('\n');
             foreach(var line in lines.Values) result.Append(line);
