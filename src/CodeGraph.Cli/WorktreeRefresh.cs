@@ -68,7 +68,8 @@ public static class WorktreeRefresh
         var fingerprint=Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new{commit,files})))).ToLowerInvariant();
         return new(commit,fingerprint,files);
     }
-    public static async Task<object> RunAsync(ICodeGraphStore store,Repository repo,string artifact,CancellationToken ct,string? roslynManifest=null)
+    public static async Task<object> RunAsync(ICodeGraphStore store,Repository repo,string artifact,CancellationToken ct,string? roslynManifest=null,
+        bool verifyRustLineEndings=false)
     {
         var previous=await store.StatusAsync(repo.Id,ct);
         var old=previous is null?null:await store.ManifestAsync(repo.Id,previous.SnapshotId,ct);
@@ -77,11 +78,14 @@ public static class WorktreeRefresh
         var allowed=before.Files.Where(f=>f.Sha256!=null).Select(f=>f.Path).ToHashSet(StringComparer.Ordinal);
         var graph=await ScipImporter.ImportAsync(repo,artifact,ct,allowed);
         if(roslynManifest is not null) graph=await RoslynProjectManifest.EnrichAsync(graph,repo,roslynManifest,ct);
+        var verified = verifyRustLineEndings && roslynManifest is null && previous is not null && old is not null
+            && previous.ArtifactSha256 == graph.ArtifactSha256 && previous.WorktreeFingerprint != before.Fingerprint
+            && await RustLineEndings.VerifyAsync(repo.Root, previous, old, before, graph, ct);
         var after=await CaptureAsync(repo.Root,ct);
         if(before.Fingerprint!=after.Fingerprint)throw new InvalidOperationException("Worktree changed while importing; regenerate the artifact.");
         if(previous?.ArtifactSha256==graph.ArtifactSha256 && previous.WorktreeFingerprint==before.Fingerprint && previous.Analyzer==graph.Analyzer)
             return new{status="unchanged",snapshot=previous,changes};
-        if(previous?.ArtifactSha256==graph.ArtifactSha256 && previous.WorktreeFingerprint!=before.Fingerprint)
+        if(previous?.ArtifactSha256==graph.ArtifactSha256 && previous.WorktreeFingerprint!=before.Fingerprint && !verified)
             throw new InvalidOperationException("Worktree changed but artifact bytes did not; regenerate the complete semantic index.");
         var hashes=before.Files.ToDictionary(f=>f.Path,f=>f.Sha256,StringComparer.Ordinal);
         if(graph.Documents.Any(d=>hashes.GetValueOrDefault(d.Path)!=d.Sha256))throw new InvalidOperationException("Source changed during import.");

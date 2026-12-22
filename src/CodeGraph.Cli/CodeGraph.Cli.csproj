@@ -1,6 +1,7 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 
   <ItemGroup>
+    <InternalsVisibleTo Include="CodeGraph.UnitTests" />
     <ProjectReference Include="..\CodeGraph.Storage\CodeGraph.Storage.csproj" />
     <ProjectReference Include="..\CodeGraph.Indexing.Scip\CodeGraph.Indexing.Scip.csproj" />
   </ItemGroup>

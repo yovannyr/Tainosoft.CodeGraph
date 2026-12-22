@@ -7,6 +7,7 @@ static void Print(object? value) => Console.WriteLine(JsonSerializer.Serialize(v
 if (args.Length == 0 || args[0] is "-h" or "--help")
 {
     Console.WriteLine("tcg verify-artifact --path <root> --scip <file> --expect <json> [--require-analyzer <name/version>] [--require-artifact-sha256 <hash>] [--require-commit <sha>] | migrate | repo add --path <root> | index --repo <uuid> --scip <file> [--roslyn-manifest <json>] | sync --repo <uuid> --scip <file> [--roslyn-manifest <json>] | freshness --repo <uuid> | status --repo <uuid> | symbols --repo <uuid> --query <text> | references --repo <uuid> --symbol <key>");
+    Console.WriteLine("sync accepts --verify-rust-line-endings for regenerated, identical rust-analyzer SCIP after verified LF/CRLF changes only.");
     return 0;
 }
 using var cts = new CancellationTokenSource();
@@ -21,6 +22,9 @@ string Get(string option)
 Guid RepositoryId() => Guid.Parse(Get("--repo"));
 try
 {
+    var verifyRustLineEndings = args.Contains("--verify-rust-line-endings");
+    if (verifyRustLineEndings && (args[0] != "sync" || args.Contains("--roslyn-manifest")))
+        throw new ArgumentException("--verify-rust-line-endings requires sync without Roslyn enrichment.");
     if(args[0]=="verify-artifact")
     {
         var root=Path.TrimEndingDirectorySeparator(Path.GetFullPath(Get("--path")));
@@ -53,7 +57,7 @@ try
         case "index":
         case "sync":
             var registered = await store.GetRepositoryAsync(RepositoryId(),ct);
-            Print(await WorktreeRefresh.RunAsync(store, registered, Get("--scip"),ct,args.Contains("--roslyn-manifest")?Get("--roslyn-manifest"):null)); break;
+            Print(await WorktreeRefresh.RunAsync(store, registered, Get("--scip"),ct,args.Contains("--roslyn-manifest")?Get("--roslyn-manifest"):null,verifyRustLineEndings)); break;
         case "freshness":
             var repoForCheck=await store.GetRepositoryAsync(RepositoryId(),ct);
             var current=await store.StatusAsync(repoForCheck.Id,ct);
